@@ -42,6 +42,16 @@ jobs:
       - name: Run Unit Tests
         run: flutter test
 
+      - name: Cache Gradle Packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Restore Android Signing Keystore
         env:
           VORTEX_KEYSTORE_BASE64: ${{ secrets.VORTEX_KEYSTORE_BASE64 }}
@@ -55,7 +65,18 @@ jobs:
           keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
 
       - name: Build Release APK
-        run: flutter build apk --release --no-tree-shake-icons --android-skip-build-dependency-validation
+        run: |
+          for attempt in 1 2 3; do
+            echo "=== APK Build Attempt $attempt of 3 ==="
+            flutter build apk --release --no-tree-shake-icons --android-skip-build-dependency-validation && break || {
+              if [ "$attempt" -eq 3 ]; then
+                echo "All 3 build attempts failed."
+                exit 1
+              fi
+              echo "Build attempt $attempt failed (likely transient Gradle/Maven network rate-limit). Retrying in 15 seconds..."
+              sleep 15
+            }
+          done
 
       - name: Verify APK Signing Certificate SHA-1
         run: |
