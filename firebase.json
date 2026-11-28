@@ -1,0 +1,29 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "taezeems-whatsapp",
+          "appId": "1:691226315511:android:040b2c694233c4792121f2",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "taezeems-whatsapp",
+          "configurations": {
+            "android": "1:691226315511:android:040b2c694233c4792121f2",
+            "web": "1:691226315511:web:179201415bf0cf772121f2"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "691226315511",
+    "project_id": "taezeems-whatsapp",
+    "storage_bucket": "taezeems-whatsapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:691226315511:android:040b2c694233c4792121f2",
+        "android_client_info": {
+          "package_name": "com.antigravity.messaging.whatsapp_clone"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "691226315511-iqr4oapjetscncc2i187u44j3qtkrll4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.antigravity.messaging.whatsapp_clone",
+            "certificate_hash": "a27d6df0c656110d47793cf952a5fee5825a1582"
+          }
+        },
+        {
+          "client_id": "691226315511-3dmo6mdmvngr6k2fv76vn1r8us1pnq8f.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDg_D7KHOh3pkc6CNTh5gbDUpixtsw67vA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "691226315511-3dmo6mdmvngr6k2fv76vn1r8us1pnq8f.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
