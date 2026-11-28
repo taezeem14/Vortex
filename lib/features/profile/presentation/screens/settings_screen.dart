@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../app/theme/theme_provider.dart';
@@ -76,6 +78,42 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ],
+          Divider(color: AppColors.borderDivider, height: 0.5),
+          _sectionHeader('More info & author'),
+          ListTile(
+            leading: Icon(PhosphorIcons.code(), color: AppColors.primaryText),
+            title: Text('Created by Muhammad Taezeem Tariq', style: AppTextStyles.baseRegular),
+            subtitle: Text('@taezeem14 • Vortex & Sine', style: AppTextStyles.xsRegular),
+            trailing: Icon(PhosphorIcons.arrowSquareOut(), size: 16, color: AppColors.mutedText),
+            onTap: () => launchUrl(
+              Uri.parse('https://github.com/taezeem14/Vortex'),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
+          ListTile(
+            leading: Icon(PhosphorIcons.musicNotes(), color: AppColors.primaryText),
+            title: Text('Powered by Sine Music Engine', style: AppTextStyles.baseRegular),
+            subtitle: Text('github.com/taezeem14/Sine • GPL-3.0', style: AppTextStyles.xsRegular),
+            trailing: Icon(PhosphorIcons.arrowSquareOut(), size: 16, color: AppColors.mutedText),
+            onTap: () => launchUrl(
+              Uri.parse('https://github.com/taezeem14/Sine'),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
+          ListTile(
+            leading: Icon(PhosphorIcons.heart(), color: AppColors.instagramLikeRed),
+            title: Text('Support the creator (UPI)', style: AppTextStyles.baseRegular),
+            subtitle: Text('7006616470@fam • Tap to copy', style: AppTextStyles.xsRegular),
+            trailing: Icon(PhosphorIcons.copy(), size: 16, color: AppColors.mutedText),
+            onTap: () async {
+              await Clipboard.setData(const ClipboardData(text: '7006616470@fam'));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('UPI ID copied: 7006616470@fam')),
+                );
+              }
+            },
+          ),
           Divider(color: AppColors.borderDivider, height: 0.5),
           _sectionHeader('Login'),
           ListTile(
