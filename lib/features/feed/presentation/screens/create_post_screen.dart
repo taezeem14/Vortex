@@ -13,6 +13,7 @@ import '../../../../core/widgets/loading_overlay.dart';
 import '../../../auth/providers/auth_providers.dart';
 import '../../../music/models/song_model.dart';
 import '../../../music/presentation/widgets/music_picker_sheet.dart';
+import '../../providers/feed_provider.dart';
 import '../../providers/feed_providers.dart';
 
 /// Authentic Instagram New Post Screen with carousel photo picker, Sine Music picker,
@@ -53,7 +54,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         maxWidth: 1080,
         maxHeight: 1080,
       );
-      if (pickedFiles.isNotEmpty) {
+      if (pickedFiles.isNotEmpty && mounted) {
         setState(() {
           final spaceLeft = 10 - _selectedFiles.length;
           _selectedFiles.addAll(pickedFiles.take(spaceLeft).map((x) => File(x.path)));
@@ -61,6 +62,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       }
     } catch (e) {
       debugPrint('Error picking images: $e');
+      if (mounted) {
+        context.showSnackBar('Could not select photos: $e', isError: true);
+      }
     }
   }
 
@@ -98,6 +102,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
             commentsDisabled: _commentsDisabled,
           );
 
+      ref.read(recommendedFeedStateProvider.notifier).fetchInitial(force: true);
       if (mounted) {
         context.showSnackBar('Shared to Feed!');
         context.pop();
@@ -236,7 +241,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
 
             // Add Music Row (Sine Powered)
             ListTile(
-              leading: _selectedMusic != null
+              leading: _selectedMusic != null && _selectedMusic!.song.artworkUrl.isNotEmpty
                   ? ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: CachedNetworkImage(

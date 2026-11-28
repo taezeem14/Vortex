@@ -137,13 +137,19 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(6),
-                                  child: CachedNetworkImage(
-                                    imageUrl: _selectedMusic!.song.artworkUrl,
-                                    width: 28,
-                                    height: 28,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, _, _) => const Icon(Icons.music_note, size: 20),
-                                  ),
+                                  child: _selectedMusic!.song.artworkUrl.isNotEmpty
+                                      ? CachedNetworkImage(
+                                          imageUrl: _selectedMusic!.song.artworkUrl,
+                                          width: 28,
+                                          height: 28,
+                                          fit: BoxFit.cover,
+                                          errorWidget: (_, _, _) => const Icon(Icons.music_note, size: 20),
+                                        )
+                                      : const SizedBox(
+                                          width: 28,
+                                          height: 28,
+                                          child: Icon(Icons.music_note, size: 20),
+                                        ),
                                 ),
                                 const SizedBox(width: 8),
                                 Flexible(
@@ -284,8 +290,10 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.borderDivider, width: 0.5)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   _audiencePill(
                     keyVal: 'followers',
@@ -293,7 +301,6 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
                     label: 'Followers you follow back',
                     activeColor: AppColors.instagramBlue,
                   ),
-                  const SizedBox(width: 10),
                   _audiencePill(
                     keyVal: 'close_friends',
                     icon: PhosphorIcons.star(PhosphorIconsStyle.fill),

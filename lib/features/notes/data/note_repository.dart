@@ -15,15 +15,21 @@ class NoteRepository {
   Stream<List<NoteModel>> watchActiveNotes() {
     return _firestore
         .collection(FirestoreCollections.notes)
-        .orderBy('createdAt', descending: true)
+        .where('expiresAt', isGreaterThan: Timestamp.fromDate(DateTime.now()))
+        .orderBy('expiresAt', descending: true)
         .limit(60)
         .snapshots()
         .map((snap) {
       final now = DateTime.now();
-      return snap.docs
-          .map((d) => NoteModel.fromJson(d.data()))
-          .where((n) => n.expiresAt.isAfter(now))
-          .toList();
+      final notes = <NoteModel>[];
+      for (final d in snap.docs) {
+        try {
+          final n = NoteModel.fromJson(d.data(), docId: d.id);
+          if (n.expiresAt.isAfter(now)) notes.add(n);
+        } catch (_) {}
+      }
+      notes.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return notes;
     });
   }
 
@@ -36,9 +42,13 @@ class NoteRepository {
         .snapshots()
         .map((doc) {
       if (!doc.exists || doc.data() == null) return null;
-      final note = NoteModel.fromJson(doc.data()!);
-      if (note.isExpired) return null;
-      return note;
+      try {
+        final note = NoteModel.fromJson(doc.data()!, docId: doc.id);
+        if (note.isExpired) return null;
+        return note;
+      } catch (_) {
+        return null;
+      }
     });
   }
 
@@ -76,6 +86,7 @@ class NoteRepository {
   }
 
   Future<void> deleteNote(String authorId) async {
+    if (authorId.isEmpty) return;
     await _firestore
         .collection(FirestoreCollections.notes)
         .doc(authorId)
@@ -83,11 +94,13 @@ class NoteRepository {
   }
 
   Future<void> toggleLikeNote(String noteAuthorId, String likerUid) async {
+    if (noteAuthorId.isEmpty || likerUid.isEmpty) return;
     final ref = _firestore.collection(FirestoreCollections.notes).doc(noteAuthorId);
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(ref);
       if (!snap.exists) return;
-      final likes = List<String>.from(snap.data()?['likes'] ?? []);
+      final raw = snap.data()?['likes'];
+      final likes = raw is Iterable ? raw.whereType<String>().toList() : <String>[];
       if (likes.contains(likerUid)) {
         likes.remove(likerUid);
       } else {
@@ -102,8 +115,11 @@ class NoteRepository {
     required String senderUid,
     required String replyText,
   }) async {
-    final chatRepo = ChatRepository();
-    final messageRepo = MessageRepository();
+    if (note.authorId.isEmpty || senderUid.isEmpty || senderUid == note.authorId) {
+      return;
+    }
+    final chatRepo = ChatRepository(firestore: _firestore);
+    final messageRepo = MessageRepository(firestore: _firestore);
     final chat = await chatRepo.createDirectChat(senderUid, note.authorId);
 
     final noteSummary = note.hasMusic

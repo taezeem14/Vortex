@@ -75,16 +75,28 @@ class NoteModel {
     };
   }
 
-  factory NoteModel.fromJson(Map<String, dynamic> json) {
-    DateTime parseDate(dynamic val) {
+  factory NoteModel.fromJson(Map<String, dynamic> json, {String? docId}) {
+    DateTime parseDate(dynamic val, {DateTime? fallback}) {
       if (val is Timestamp) return val.toDate();
-      if (val is String) return DateTime.tryParse(val) ?? DateTime.now();
-      return DateTime.now();
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+      if (val is String) return DateTime.tryParse(val) ?? fallback ?? DateTime.now();
+      return fallback ?? DateTime.now();
     }
 
+    final rawLikes = json['likes'];
+    final safeLikes = rawLikes is Iterable
+        ? rawLikes.whereType<String>().toList()
+        : const <String>[];
+
+    final created = parseDate(json['createdAt']);
+    final expires = parseDate(
+      json['expiresAt'],
+      fallback: created.add(const Duration(hours: 24)),
+    );
+
     return NoteModel(
-      noteId: json['noteId']?.toString() ?? '',
-      authorId: json['authorId']?.toString() ?? '',
+      noteId: json['noteId']?.toString() ?? docId ?? '',
+      authorId: json['authorId']?.toString() ?? docId ?? '',
       text: json['text']?.toString() ?? '',
       songId: json['songId']?.toString(),
       songTitle: json['songTitle']?.toString(),
@@ -96,9 +108,9 @@ class NoteModel {
       clipDurationMs: (json['clipDurationMs'] as num?)?.toInt() ?? 30000,
       lyricsSnippet: json['lyricsSnippet']?.toString(),
       audience: json['audience']?.toString() ?? 'followers',
-      likes: List<String>.from(json['likes'] ?? []),
-      createdAt: parseDate(json['createdAt']),
-      expiresAt: parseDate(json['expiresAt']),
+      likes: safeLikes,
+      createdAt: created,
+      expiresAt: expires,
     );
   }
 }

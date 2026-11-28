@@ -1,9 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import '../../../core/constants/firestore_collections.dart';
 import '../../../core/services/offline_cache_service.dart';
+import '../../../core/services/supabase_storage_service.dart';
 import '../../../core/utils/image_utils.dart';
 import '../../music/models/song_model.dart';
 import '../models/comment_model.dart';
@@ -25,6 +24,7 @@ class PostRepository {
         .collection(FirestoreCollections.posts)
         .where('isArchived', isEqualTo: false)
         .orderBy('createdAt', descending: true)
+        .limit(50)
         .snapshots()) {
       final posts = snapshot.docs.map((doc) => PostModel.fromJson(doc.data())).toList();
       OfflineCacheService.cachePosts(posts);
@@ -33,6 +33,7 @@ class PostRepository {
   }
 
   Stream<List<PostModel>> getUserPostsStream(String authorId) {
+    if (authorId.isEmpty) return Stream.value(const []);
     return _firestore
         .collection(FirestoreCollections.posts)
         .where('authorId', isEqualTo: authorId)
@@ -58,14 +59,21 @@ class PostRepository {
 
     for (int i = 0; i < mediaFiles.length; i++) {
       final file = mediaFiles[i];
+      File? compressedFile;
       try {
-        final compressedFile = await ImageUtils.compressImage(file);
-        final bytes = await compressedFile.readAsBytes();
-        final base64String = base64Encode(bytes);
-        mediaURLs.add('data:image/webp;base64,$base64String');
-      } catch (e) {
-        debugPrint('Error encoding post image: $e');
-        mediaURLs.add('https://picsum.photos/800/800?random=${DateTime.now().millisecondsSinceEpoch}_$i');
+        compressedFile = await ImageUtils.compressImage(file);
+        final ext = compressedFile.path.toLowerCase().endsWith('.webp') ? 'webp' : 'jpg';
+        final url = await SupabaseStorageService.uploadFile(
+          compressedFile,
+          'posts/${docRef.id}/$i.$ext',
+        );
+        mediaURLs.add(url);
+      } finally {
+        if (compressedFile != null && compressedFile.path != file.path) {
+          try {
+            if (await compressedFile.exists()) await compressedFile.delete();
+          } catch (_) {}
+        }
       }
     }
 
@@ -98,7 +106,7 @@ class PostRepository {
     await _firestore.runTransaction((transaction) async {
       final userSnap = await transaction.get(userRef);
       if (userSnap.exists) {
-        final currentCount = userSnap.data()?['postsCount'] ?? 0;
+        final currentCount = (userSnap.data()?['postsCount'] as num?)?.toInt() ?? 0;
         transaction.update(userRef, {'postsCount': currentCount + 1});
       }
     });
@@ -121,10 +129,12 @@ class PostRepository {
   }
 
   Future<List<PostModel>> searchPosts(String query) async {
-    final lowercaseQuery = query.toLowerCase();
+    final lowercaseQuery = query.trim().replaceFirst('#', '').toLowerCase();
+    if (lowercaseQuery.isEmpty) return [];
     final snap = await _firestore
         .collection(FirestoreCollections.posts)
         .where('isArchived', isEqualTo: false)
+        .orderBy('createdAt', descending: true)
         .limit(100)
         .get();
 
@@ -139,6 +149,7 @@ class PostRepository {
   }
 
   Stream<List<CommentModel>> getCommentsStream(String postId) {
+    if (postId.isEmpty) return Stream.value(const []);
     return _firestore
         .collection(FirestoreCollections.posts)
         .doc(postId)
@@ -171,7 +182,7 @@ class PostRepository {
     await _firestore.runTransaction((transaction) async {
       final postSnap = await transaction.get(postRef);
       if (postSnap.exists) {
-        final currentCount = postSnap.data()?['commentsCount'] ?? 0;
+        final currentCount = (postSnap.data()?['commentsCount'] as num?)?.toInt() ?? 0;
         transaction.set(commentRef, newComment.toJson());
         transaction.update(postRef, {'commentsCount': currentCount + 1});
       }
@@ -179,6 +190,7 @@ class PostRepository {
   }
 
   Future<void> toggleBookmarkPost(String userId, String postId) async {
+    if (userId.isEmpty || postId.isEmpty) return;
     final ref = _firestore.collection('users').doc(userId).collection('bookmarks').doc(postId);
     final doc = await ref.get();
     if (doc.exists) {
@@ -189,6 +201,7 @@ class PostRepository {
   }
 
   Stream<List<String>> getBookmarkedPostIdsStream(String userId) {
+    if (userId.isEmpty) return Stream.value(const []);
     return _firestore
         .collection('users')
         .doc(userId)
@@ -198,6 +211,7 @@ class PostRepository {
   }
 
   Stream<List<PostModel>> getBookmarkedPostsStream(String userId) {
+    if (userId.isEmpty) return Stream.value(const []);
     return _firestore
         .collection('users')
         .doc(userId)
@@ -221,6 +235,7 @@ class PostRepository {
   }
 
   Stream<List<PostModel>> getLikedPostsStream(String userId) {
+    if (userId.isEmpty) return Stream.value(const []);
     return _firestore
         .collection(FirestoreCollections.posts)
         .where('likes', arrayContains: userId)
@@ -243,7 +258,7 @@ class PostRepository {
       final userSnap = await transaction.get(userRef);
       transaction.delete(postRef);
       if (userSnap.exists) {
-        final currentCount = userSnap.data()?['postsCount'] ?? 0;
+        final currentCount = (userSnap.data()?['postsCount'] as num?)?.toInt() ?? 0;
         transaction.update(userRef, {'postsCount': currentCount > 0 ? currentCount - 1 : 0});
       }
     });

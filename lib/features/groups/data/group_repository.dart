@@ -130,7 +130,10 @@ class GroupRepository {
     final chatRef = _firestore.collection(FirestoreCollections.chats).doc(groupId);
 
     await _firestore.runTransaction((transaction) async {
+      // Firestore requires ALL reads before ANY writes inside a transaction.
       final groupSnap = await transaction.get(docRef);
+      final chatSnap = await transaction.get(chatRef);
+
       if (groupSnap.exists) {
         final members = List<String>.from(groupSnap.data()?['members'] ?? []);
         final admins = List<String>.from(groupSnap.data()?['admins'] ?? []);
@@ -142,7 +145,6 @@ class GroupRepository {
           'admins': admins,
         });
 
-        final chatSnap = await transaction.get(chatRef);
         if (chatSnap.exists) {
           final unreadMap = Map<String, int>.from(chatSnap.data()?['unreadCount'] ?? {});
           unreadMap.remove(memberUid);

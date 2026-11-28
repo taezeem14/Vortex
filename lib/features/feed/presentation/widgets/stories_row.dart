@@ -25,9 +25,9 @@ class StoriesRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final currentUserDoc = ref.watch(currentUserDocProvider).value;
     final usersAsync = ref.watch(allUsersProvider);
-    final myStatusesAsync = ref.watch(userStatusesProvider(currentUserDoc?.uid ?? ''));
-
-    final myStatuses = myStatusesAsync.value ?? [];
+    final myStatuses = currentUserDoc != null
+        ? (ref.watch(userStatusesProvider(currentUserDoc.uid)).value ?? [])
+        : const [];
     final hasMyStory = myStatuses.isNotEmpty;
     final isMyCloseFriends = myStatuses.any((s) => s.isCloseFriends);
 

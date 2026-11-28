@@ -2,6 +2,134 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ===============================================================
+    // Assumed Data Model (Vortex Flutter Social & Messaging App)
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (Firebase Auth UID)
+    // Fields:
+    //   - uid: string (optional on merge-create, must equal userId, immutable)
+    //   - displayName: string (optional, 0..100 chars)
+    //   - email: string (optional, 0..254 chars)
+    //   - photoURL: string (optional, 0..350000 chars; URL or base64 data URI)
+    //   - coverURL: string | null (optional, 0..350000 chars)
+    //   - username: string (optional, 0..50 chars; 'taezeem' reserved for owner)
+    //   - bio: string (optional, 0..500 chars)
+    //   - pronouns: string | null (optional, 0..50 chars)
+    //   - website: string | null (optional, 0..500 chars)
+    //   - isOnline: bool (optional)
+    //   - lastSeen: timestamp | null (optional)
+    //   - createdAt: timestamp | null (optional, protected on update)
+    //   - followers: list<string> (optional, max 10000)
+    //   - following: list<string> (optional, max 10000)
+    //   - postsCount: int (optional, 0..100000)
+    //   - fcmToken: string | null (optional, 0..500 chars)
+    //   - hasSetupUsername: bool (optional)
+    //   - isVerified: bool (optional, PRIVILEGED - admin only)
+    //   - isBanned: bool (optional, PRIVILEGED - admin only)
+    //   - isAdmin: bool (optional, PRIVILEGED - superadmin only)
+    //   - customBadge: string | null (optional, legacy PRIVILEGED - admin only)
+    //   - customBadgeText: string | null (optional, 0..50 chars, PRIVILEGED - admin only)
+    //   - customBadgeColor: string | null (optional, 0..32 chars, PRIVILEGED - admin only)
+    //   - customBadgeIcon: string | null (optional, 0..32 chars, PRIVILEGED - admin only)
+    //   - profileSongId: string | null (optional, 0..200 chars)
+    //   - profileSongTitle: string | null (optional, 0..200 chars)
+    //   - profileSongArtist: string | null (optional, 0..200 chars)
+    //   - profileSongArtworkUrl: string | null (optional, 0..2048 chars)
+    //   - profileSongClipStartMs: int (optional, 0..36000000)
+    //
+    // Note: Because this app's existing client queries `users` for profile views,
+    // search, username uniqueness, and member pickers, `users` requires
+    // authenticated reads. For production hardening, migrate PII (`email`,
+    // `fcmToken`) into a private subcollection (e.g., `users/{userId}/private`).
+    //
+    // Subcollection: users/{userId}/bookmarks/{postId}
+    // Fields: postId (string == docId), bookmarkedAt (timestamp)
+    //
+    // Subcollection: users/{userId}/highlights/{highlightId}
+    // Fields: highlightId (string == docId), title (string 1..100), coverUrl
+    //   (string 0..450000), mediaType (enum), mediaURL (string 0..450000),
+    //   caption, backgroundColor, audioTrack, audioArtist, audioArtworkUrl,
+    //   songId, clipStartMs, createdAt (timestamp)
+    //
+    // Collection: notes
+    // Document ID: {noteAuthorId} (author's UID; one 24h note per user)
+    // Fields: noteId, authorId, text, songId, songTitle, songArtist,
+    //   songArtworkUrl, songStreamUrl, songDurationMs, clipStartMs,
+    //   clipDurationMs, lyricsSnippet, audience ('followers'|'close_friends'),
+    //   likes (list<string>), createdAt (timestamp), expiresAt (timestamp)
+    //
+    // Collection: posts
+    // Document ID: {postId}
+    // Fields: postId (immutable), authorId (immutable), caption (0..5000),
+    //   mediaURLs (list <= 20), mediaType (enum), likes (list <= 100000),
+    //   likesCount (int), commentsCount (int), tags (list <= 50), location,
+    //   createdAt (immutable), isArchived, songId, audioTrack, audioArtist,
+    //   audioArtworkUrl, clipStartMs, isTrendingAudio, hideLikeCount,
+    //   commentsDisabled
+    //
+    // Subcollection: posts/{postId}/comments/{commentId}
+    // Fields: commentId, postId, authorId, authorName, authorPhoto, text, createdAt
+    //
+    // Collection: reels
+    // Document ID: {reelId}
+    // Fields: reelId (immutable), authorId (immutable), videoURL (URL),
+    //   caption (0..5000), likes (list <= 100000), commentsCount (int),
+    //   songId, audioTrack, audioArtist, audioArtworkUrl, clipStartMs,
+    //   createdAt (immutable)
+    //
+    // Subcollection: reels/{reelId}/comments/{commentId}
+    // Fields: commentId, authorId, text, createdAt
+    //
+    // Collection: statuses/{authorId}/status_items/{statusId} (+ collectionGroup)
+    // Fields: statusId (immutable), authorId (immutable), mediaURL, mediaType,
+    //   caption, backgroundColor, viewers (list), viewsCount (int),
+    //   viewerTimestamps (map), likes (list), isCloseFriends, songId,
+    //   audioTrack, audioArtist, audioArtworkUrl, clipStartMs, expiresAt, createdAt
+    //
+    // Collection: groups
+    // Document ID: {groupId}
+    // Fields: groupId (immutable), name (1..100), description (0..1000),
+    //   photoURL, members (list <= 500), admins (list <= 500),
+    //   createdBy (immutable), inviteLink (1..64), settings (map), createdAt (immutable)
+    //
+    // Collection: chats
+    // Document ID: {chatId} (`dm_<minUid>_<maxUid>` for direct, `{groupId}` for group)
+    // Fields: chatId (immutable), type ('direct'|'group', immutable),
+    //   participants (list <= 500), lastMessage (map|null), pinnedMessage (map|null),
+    //   unreadCount (map|null), themeKey (string|null), createdAt (immutable), updatedAt
+    //
+    // Subcollection: chats/{chatId}/messages/{messageId}
+    // Fields: messageId (immutable), senderId (immutable), text, mediaURL,
+    //   mediaType, status, replyTo, reactions (map), isDeleted, isPinned,
+    //   editedAt, timestamp (immutable)
+    //
+    // Collection: typing
+    // Document ID: {chatId}
+    // Fields: dynamic map of { [uid]: bool }
+    //
+    // Collection: calls
+    // Document ID: {callId}
+    // Fields: callId, callerId, callerName, callerPhoto, receiverId, receiverName,
+    //   receiverPhoto, status ('dialled'|'accepted'|'rejected'|'ended'),
+    //   sdpOffer (map|null), sdpAnswer (map|null), timestamp
+    //
+    // Subcollection: calls/{callId}/candidates/{candidateId}
+    // Fields: candidate (map), senderName ('caller'|'callee'), createdAt (timestamp)
+    //
+    // Collection: notifications
+    // Document ID: {notificationId}
+    // Fields: notificationId, senderId, senderName, senderPhoto, receiverId,
+    //   type ('like'|'comment'|'follow'|'message'|'group_invite'|'missed_call'),
+    //   postId, chatId, message, isRead (bool), timestamp
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -10,131 +138,1071 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        !('uid' in resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isReservedOwnerHandle(data) {
+      return 'username' in data &&
+        data.username is string &&
+        data.username.lower() == 'taezeem';
+    }
+
+    function isSuperAdmin() {
       return isAuthenticated() && (
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', '') == 'taezeem' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', '') == 'Taezeem' ||
+        request.auth.token.get('admin', false) == true ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          isReservedOwnerHandle(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        )
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true
       );
     }
 
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(data, field, minLen, maxLen) {
+      return field in data &&
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+          data[field].size() >= minLen &&
+          data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is bool;
+    }
+
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is int &&
+          data[field] >= minVal &&
+          data[field] <= maxVal);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp;
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+          data[field].size() <= 254 &&
+          (data[field] == "" ||
+            data[field].matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")));
+    }
+
+    // Verifies a non-owner only added or removed their own UID from a list.
+    function onlyToggledOwnUid(oldList, newList, maxSize) {
+      return oldList is list &&
+        newList is list &&
+        newList.size() <= maxSize &&
+        newList.toSet().difference(oldList.toSet()).hasOnly([request.auth.uid]) &&
+        oldList.toSet().difference(newList.toSet()).hasOnly([request.auth.uid]) &&
+        (
+          (newList.size() == oldList.size() + 1 && !(request.auth.uid in oldList) && request.auth.uid in newList) ||
+          (newList.size() == oldList.size() - 1 && request.auth.uid in oldList && !(request.auth.uid in newList)) ||
+          (newList.size() == oldList.size() && newList.toSet() == oldList.toSet())
+        );
+    }
+
+    // Verifies a caller only appended their own UID to a list (e.g., invite join, story view).
+    function onlyAddedOwnUid(oldList, newList, maxSize) {
+      return oldList is list &&
+        newList is list &&
+        newList.size() <= maxSize &&
+        !(request.auth.uid in oldList) &&
+        request.auth.uid in newList &&
+        newList.size() == oldList.size() + 1 &&
+        newList.toSet().difference(oldList.toSet()).hasOnly([request.auth.uid]) &&
+        oldList.toSet().difference(newList.toSet()).size() == 0;
+    }
+
+    // Verifies a caller only removed their own UID from a list (e.g., leaving a group).
+    function onlyRemovedOwnUid(oldList, newList) {
+      return oldList is list &&
+        newList is list &&
+        request.auth.uid in oldList &&
+        !(request.auth.uid in newList) &&
+        newList.size() == oldList.size() - 1 &&
+        newList.toSet().difference(oldList.toSet()).size() == 0 &&
+        oldList.toSet().difference(newList.toSet()).hasOnly([request.auth.uid]);
+    }
+
+    function isChatParticipant(chatId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/chats/$(chatId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+    }
+
+    function canSendMessageInChat(chatId) {
+      let chat = get(/databases/$(database)/documents/chats/$(chatId)).data;
+      return request.auth.uid in chat.participants && (
+        chat.type != 'group' ||
+        !exists(/databases/$(database)/documents/groups/$(chatId)) ||
+        get(/databases/$(database)/documents/groups/$(chatId)).data.get('settings', {}).get('onlyAdminsCanMessage', false) == false ||
+        request.auth.uid in get(/databases/$(database)/documents/groups/$(chatId)).data.get('admins', [])
+      );
+    }
+
+    function isGroupAdmin(groupId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.get('admins', []);
+    }
+
+    function isCallParticipant(callId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/calls/$(callId)) && (
+          get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid ||
+          get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid', 'displayName', 'email', 'photoURL', 'coverURL', 'username',
+          'bio', 'pronouns', 'website', 'isOnline', 'lastSeen', 'createdAt',
+          'followers', 'following', 'postsCount', 'fcmToken', 'hasSetupUsername',
+          'isVerified', 'isBanned', 'isAdmin', 'customBadge', 'customBadgeText',
+          'customBadgeColor', 'customBadgeIcon', 'profileSongId',
+          'profileSongTitle', 'profileSongArtist', 'profileSongArtworkUrl',
+          'profileSongClipStartMs'
+        ]) &&
+        (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+        isValidOptionalString(data, 'displayName', 0, 100) &&
+        isValidOptionalEmail(data, 'email') &&
+        isValidOptionalString(data, 'photoURL', 0, 350000) &&
+        isValidOptionalString(data, 'coverURL', 0, 350000) &&
+        isValidOptionalString(data, 'username', 0, 50) &&
+        isValidOptionalString(data, 'bio', 0, 500) &&
+        isValidOptionalString(data, 'pronouns', 0, 50) &&
+        isValidOptionalString(data, 'website', 0, 500) &&
+        isValidOptionalBool(data, 'isOnline') &&
+        isValidOptionalTimestamp(data, 'lastSeen') &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalList(data, 'followers', 10000) &&
+        isValidOptionalList(data, 'following', 10000) &&
+        isValidOptionalInt(data, 'postsCount', 0, 100000) &&
+        isValidOptionalString(data, 'fcmToken', 0, 500) &&
+        isValidOptionalBool(data, 'hasSetupUsername') &&
+        isValidOptionalBool(data, 'isVerified') &&
+        isValidOptionalBool(data, 'isBanned') &&
+        isValidOptionalBool(data, 'isAdmin') &&
+        isValidOptionalString(data, 'customBadge', 0, 50) &&
+        isValidOptionalString(data, 'customBadgeText', 0, 50) &&
+        isValidOptionalString(data, 'customBadgeColor', 0, 32) &&
+        isValidOptionalString(data, 'customBadgeIcon', 0, 32) &&
+        isValidOptionalString(data, 'profileSongId', 0, 200) &&
+        isValidOptionalString(data, 'profileSongTitle', 0, 200) &&
+        isValidOptionalString(data, 'profileSongArtist', 0, 200) &&
+        isValidOptionalString(data, 'profileSongArtworkUrl', 0, 2048) &&
+        isValidOptionalInt(data, 'profileSongClipStartMs', 0, 36000000);
+    }
+
+    // Ensures non-admin self-updates cannot alter any privileged moderation/badge fields,
+    // while still permitting legacy docs to materialize default false/null values via merge set.
+    function privilegedUserFieldsUnchanged() {
+      return (
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'isAdmin', 'isVerified', 'isBanned',
+          'customBadge', 'customBadgeText', 'customBadgeColor', 'customBadgeIcon'
+        ]) || (
+          request.resource.data.get('isAdmin', false) == resource.data.get('isAdmin', false) &&
+          request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false) &&
+          request.resource.data.get('isBanned', false) == resource.data.get('isBanned', false) &&
+          request.resource.data.get('customBadge', null) == resource.data.get('customBadge', null) &&
+          request.resource.data.get('customBadgeText', null) == resource.data.get('customBadgeText', null) &&
+          request.resource.data.get('customBadgeColor', null) == resource.data.get('customBadgeColor', null) &&
+          request.resource.data.get('customBadgeIcon', null) == resource.data.get('customBadgeIcon', null)
+        )
+      );
+    }
+
+    // Protects createdAt from backdating/tampering while tolerating sub-second
+    // DateTime millisecond rounding when EditProfileScreen re-serializes UserModel.
+    function userCreatedAtProtected() {
+      return !('createdAt' in resource.data) ||
+        resource.data.createdAt == null ||
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdAt']) ||
+        (
+          request.resource.data.createdAt is timestamp &&
+          request.resource.data.createdAt >= resource.data.createdAt - duration.value(1, 's') &&
+          request.resource.data.createdAt <= resource.data.createdAt + duration.value(1, 's')
+        );
+    }
+
+    function isValidBookmark(data, postId) {
+      return hasOnlyAllowedFields(data, ['postId', 'bookmarkedAt']) &&
+        hasRequiredFields(data, ['postId', 'bookmarkedAt']) &&
+        data.postId is string && data.postId == postId &&
+        data.bookmarkedAt is timestamp;
+    }
+
+    function isValidHighlight(data, highlightId) {
+      return hasOnlyAllowedFields(data, [
+          'highlightId', 'title', 'coverUrl', 'mediaType', 'mediaURL',
+          'caption', 'backgroundColor', 'audioTrack', 'audioArtist',
+          'audioArtworkUrl', 'songId', 'clipStartMs', 'createdAt'
+        ]) &&
+        hasRequiredFields(data, ['highlightId', 'title', 'mediaType', 'createdAt']) &&
+        data.highlightId is string && data.highlightId == highlightId &&
+        validStringLength(data, 'title', 1, 100) &&
+        isValidOptionalString(data, 'coverUrl', 0, 450000) &&
+        data.mediaType in ['image', 'video', 'text'] &&
+        isValidOptionalString(data, 'mediaURL', 0, 450000) &&
+        isValidOptionalString(data, 'caption', 0, 2000) &&
+        isValidOptionalString(data, 'backgroundColor', 0, 32) &&
+        isValidOptionalString(data, 'audioTrack', 0, 200) &&
+        isValidOptionalString(data, 'audioArtist', 0, 200) &&
+        isValidOptionalString(data, 'audioArtworkUrl', 0, 2048) &&
+        isValidOptionalString(data, 'songId', 0, 200) &&
+        isValidOptionalInt(data, 'clipStartMs', 0, 36000000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNote(data, noteAuthorId) {
+      return hasOnlyAllowedFields(data, [
+          'noteId', 'authorId', 'text', 'songId', 'songTitle', 'songArtist',
+          'songArtworkUrl', 'songStreamUrl', 'songDurationMs', 'clipStartMs',
+          'clipDurationMs', 'lyricsSnippet', 'audience', 'likes',
+          'createdAt', 'expiresAt'
+        ]) &&
+        hasRequiredFields(data, ['noteId', 'authorId', 'text', 'createdAt', 'expiresAt']) &&
+        data.noteId is string && data.noteId == noteAuthorId &&
+        data.authorId is string && data.authorId == noteAuthorId &&
+        validStringLength(data, 'text', 0, 300) &&
+        isValidOptionalString(data, 'songId', 0, 200) &&
+        isValidOptionalString(data, 'songTitle', 0, 200) &&
+        isValidOptionalString(data, 'songArtist', 0, 200) &&
+        isValidOptionalString(data, 'songArtworkUrl', 0, 2048) &&
+        isValidOptionalString(data, 'songStreamUrl', 0, 2048) &&
+        isValidOptionalInt(data, 'songDurationMs', 0, 36000000) &&
+        isValidOptionalInt(data, 'clipStartMs', 0, 36000000) &&
+        isValidOptionalInt(data, 'clipDurationMs', 0, 36000000) &&
+        isValidOptionalString(data, 'lyricsSnippet', 0, 1000) &&
+        (!('audience' in data) || data.audience in ['followers', 'close_friends']) &&
+        isValidOptionalList(data, 'likes', 10000) &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp &&
+        data.expiresAt >= data.createdAt;
+    }
+
+    function isValidPost(data, postId) {
+      return hasOnlyAllowedFields(data, [
+          'postId', 'authorId', 'caption', 'mediaURLs', 'mediaType',
+          'likes', 'likesCount', 'commentsCount', 'tags', 'location',
+          'createdAt', 'isArchived', 'songId', 'audioTrack', 'audioArtist',
+          'audioArtworkUrl', 'clipStartMs', 'isTrendingAudio',
+          'hideLikeCount', 'commentsDisabled'
+        ]) &&
+        hasRequiredFields(data, [
+          'postId', 'authorId', 'caption', 'mediaURLs', 'mediaType',
+          'likes', 'likesCount', 'commentsCount', 'createdAt'
+        ]) &&
+        data.postId is string && data.postId == postId &&
+        validStringLength(data, 'authorId', 1, 128) &&
+        validStringLength(data, 'caption', 0, 5000) &&
+        isValidList(data.mediaURLs, 20) &&
+        data.mediaType in ['image', 'video', 'carousel', 'text', 'music'] &&
+        isValidList(data.likes, 100000) &&
+        data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 100000 &&
+        data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000 &&
+        isValidOptionalList(data, 'tags', 50) &&
+        isValidOptionalString(data, 'location', 0, 200) &&
+        data.createdAt is timestamp &&
+        isValidOptionalBool(data, 'isArchived') &&
+        isValidOptionalString(data, 'songId', 0, 200) &&
+        isValidOptionalString(data, 'audioTrack', 0, 200) &&
+        isValidOptionalString(data, 'audioArtist', 0, 200) &&
+        isValidOptionalString(data, 'audioArtworkUrl', 0, 2048) &&
+        isValidOptionalInt(data, 'clipStartMs', 0, 36000000) &&
+        isValidOptionalBool(data, 'isTrendingAudio') &&
+        isValidOptionalBool(data, 'hideLikeCount') &&
+        isValidOptionalBool(data, 'commentsDisabled');
+    }
+
+    function isValidPostComment(data, postId, commentId) {
+      return hasOnlyAllowedFields(data, [
+          'commentId', 'postId', 'authorId', 'authorName', 'authorPhoto', 'text', 'createdAt'
+        ]) &&
+        hasRequiredFields(data, ['commentId', 'postId', 'authorId', 'text', 'createdAt']) &&
+        data.commentId is string && data.commentId == commentId &&
+        data.postId is string && data.postId == postId &&
+        validStringLength(data, 'authorId', 1, 128) &&
+        isValidOptionalString(data, 'authorName', 0, 100) &&
+        isValidOptionalString(data, 'authorPhoto', 0, 350000) &&
+        validStringLength(data, 'text', 1, 2000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReel(data, reelId) {
+      return hasOnlyAllowedFields(data, [
+          'reelId', 'authorId', 'videoURL', 'caption', 'likes', 'commentsCount',
+          'songId', 'audioTrack', 'audioArtist', 'audioArtworkUrl',
+          'clipStartMs', 'createdAt'
+        ]) &&
+        hasRequiredFields(data, ['reelId', 'authorId', 'videoURL', 'caption', 'likes', 'createdAt']) &&
+        data.reelId is string && data.reelId == reelId &&
+        validStringLength(data, 'authorId', 1, 128) &&
+        isValidUrl(data.videoURL) &&
+        validStringLength(data, 'caption', 0, 5000) &&
+        isValidList(data.likes, 100000) &&
+        isValidOptionalInt(data, 'commentsCount', 0, 1000000) &&
+        isValidOptionalString(data, 'songId', 0, 200) &&
+        isValidOptionalString(data, 'audioTrack', 0, 200) &&
+        isValidOptionalString(data, 'audioArtist', 0, 200) &&
+        isValidOptionalString(data, 'audioArtworkUrl', 0, 2048) &&
+        isValidOptionalInt(data, 'clipStartMs', 0, 36000000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReelComment(data, commentId) {
+      return hasOnlyAllowedFields(data, ['commentId', 'authorId', 'text', 'createdAt']) &&
+        hasRequiredFields(data, ['commentId', 'authorId', 'text', 'createdAt']) &&
+        data.commentId is string && data.commentId == commentId &&
+        validStringLength(data, 'authorId', 1, 128) &&
+        validStringLength(data, 'text', 1, 2000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStatusItem(data, authorId, statusId) {
+      return hasOnlyAllowedFields(data, [
+          'statusId', 'authorId', 'mediaURL', 'mediaType', 'caption',
+          'backgroundColor', 'viewers', 'viewsCount', 'viewerTimestamps',
+          'likes', 'isCloseFriends', 'songId', 'audioTrack', 'audioArtist',
+          'audioArtworkUrl', 'clipStartMs', 'expiresAt', 'createdAt'
+        ]) &&
+        hasRequiredFields(data, ['statusId', 'authorId', 'mediaURL', 'mediaType', 'expiresAt', 'createdAt']) &&
+        data.statusId is string && data.statusId == statusId &&
+        data.authorId is string && data.authorId == authorId &&
+        validStringLength(data, 'mediaURL', 0, 5000) &&
+        data.mediaType in ['image', 'video', 'text'] &&
+        isValidOptionalString(data, 'caption', 0, 2000) &&
+        isValidOptionalString(data, 'backgroundColor', 0, 32) &&
+        isValidOptionalList(data, 'viewers', 10000) &&
+        isValidOptionalInt(data, 'viewsCount', 0, 10000) &&
+        (!('viewerTimestamps' in data) || data.viewerTimestamps == null || (data.viewerTimestamps is map && data.viewerTimestamps.size() <= 10000)) &&
+        isValidOptionalList(data, 'likes', 10000) &&
+        isValidOptionalBool(data, 'isCloseFriends') &&
+        isValidOptionalString(data, 'songId', 0, 200) &&
+        isValidOptionalString(data, 'audioTrack', 0, 200) &&
+        isValidOptionalString(data, 'audioArtist', 0, 200) &&
+        isValidOptionalString(data, 'audioArtworkUrl', 0, 2048) &&
+        isValidOptionalInt(data, 'clipStartMs', 0, 36000000) &&
+        data.expiresAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.expiresAt >= data.createdAt;
+    }
+
+    function isValidLastMessage(lastMsg) {
+      return lastMsg == null || (
+        lastMsg is map &&
+        lastMsg.keys().hasOnly(['text', 'senderId', 'timestamp', 'type']) &&
+        isValidOptionalString(lastMsg, 'text', 0, 10000) &&
+        isValidOptionalString(lastMsg, 'senderId', 0, 128) &&
+        isValidOptionalTimestamp(lastMsg, 'timestamp') &&
+        isValidOptionalString(lastMsg, 'type', 0, 32)
+      );
+    }
+
+    function isValidPinnedMessage(pinned) {
+      return pinned == null || (
+        pinned is map &&
+        pinned.keys().hasOnly([
+          'messageId', 'text', 'senderId', 'senderName',
+          'mediaType', 'pinnedAt', 'pinnedBy'
+        ]) &&
+        validStringLength(pinned, 'messageId', 1, 128) &&
+        isValidOptionalString(pinned, 'text', 0, 10000) &&
+        validStringLength(pinned, 'senderId', 1, 128) &&
+        isValidOptionalString(pinned, 'senderName', 0, 100) &&
+        isValidOptionalString(pinned, 'mediaType', 0, 32) &&
+        isValidOptionalTimestamp(pinned, 'pinnedAt') &&
+        validStringLength(pinned, 'pinnedBy', 1, 128)
+      );
+    }
+
+    function isValidChat(data, chatId) {
+      return hasOnlyAllowedFields(data, [
+          'chatId', 'type', 'participants', 'lastMessage', 'pinnedMessage',
+          'unreadCount', 'themeKey', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, ['chatId', 'type', 'participants']) &&
+        data.chatId is string && data.chatId == chatId &&
+        data.type in ['direct', 'group'] &&
+        isValidList(data.participants, 500) &&
+        (!('lastMessage' in data) || isValidLastMessage(data.lastMessage)) &&
+        (!('pinnedMessage' in data) || isValidPinnedMessage(data.pinnedMessage)) &&
+        (!('unreadCount' in data) || data.unreadCount == null || (data.unreadCount is map && data.unreadCount.size() <= 500)) &&
+        isValidOptionalString(data, 'themeKey', 0, 50) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // Validates deterministic DM chat IDs (`dm_<uid1>_<uid2>`) match the declared participants
+    // so attackers cannot squat on another pair's DM room ID.
+    function isValidDirectChatId(chatId, participants) {
+      return participants.size() >= 1 && participants.size() <= 2 && (
+        !chatId.matches("^dm_.*") ||
+        (participants.size() == 1 && chatId == "dm_" + participants[0] + "_" + participants[0]) ||
+        (participants.size() == 2 && (
+          chatId == "dm_" + participants[0] + "_" + participants[1] ||
+          chatId == "dm_" + participants[1] + "_" + participants[0]
+        ))
+      );
+    }
+
+    function isValidMessage(data, messageId) {
+      return hasOnlyAllowedFields(data, [
+          'messageId', 'senderId', 'text', 'mediaURL', 'mediaType',
+          'status', 'replyTo', 'reactions', 'isDeleted', 'isPinned',
+          'editedAt', 'timestamp'
+        ]) &&
+        hasRequiredFields(data, ['messageId', 'senderId', 'status', 'timestamp']) &&
+        data.messageId is string && data.messageId == messageId &&
+        validStringLength(data, 'senderId', 1, 128) &&
+        isValidOptionalString(data, 'text', 0, 10000) &&
+        isValidOptionalString(data, 'mediaURL', 0, 350000) &&
+        (!('mediaType' in data) || data.mediaType == null ||
+          data.mediaType in ['text', 'image', 'video', 'audio', 'voice', 'music', 'file']) &&
+        data.status in ['sending', 'sent', 'delivered', 'read'] &&
+        isValidOptionalString(data, 'replyTo', 0, 128) &&
+        (!('reactions' in data) || data.reactions == null || (data.reactions is map && data.reactions.size() <= 50)) &&
+        isValidOptionalBool(data, 'isDeleted') &&
+        isValidOptionalBool(data, 'isPinned') &&
+        isValidOptionalTimestamp(data, 'editedAt') &&
+        data.timestamp is timestamp;
+    }
+
+    function isValidGroupSettings(settings) {
+      return settings is map &&
+        hasOnlyAllowedFields(settings, ['onlyAdminsCanMessage', 'onlyAdminsCanEditInfo']) &&
+        isValidOptionalBool(settings, 'onlyAdminsCanMessage') &&
+        isValidOptionalBool(settings, 'onlyAdminsCanEditInfo');
+    }
+
+    function isValidGroup(data, groupId) {
+      return hasOnlyAllowedFields(data, [
+          'groupId', 'name', 'description', 'photoURL', 'members',
+          'admins', 'createdBy', 'inviteLink', 'settings', 'createdAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'groupId', 'name', 'description', 'members', 'admins',
+          'createdBy', 'inviteLink', 'settings', 'createdAt'
+        ]) &&
+        data.groupId is string && data.groupId == groupId &&
+        validStringLength(data, 'name', 1, 100) &&
+        validStringLength(data, 'description', 0, 1000) &&
+        isValidOptionalString(data, 'photoURL', 0, 350000) &&
+        isValidList(data.members, 500) &&
+        isValidList(data.admins, 500) &&
+        validStringLength(data, 'createdBy', 1, 128) &&
+        validStringLength(data, 'inviteLink', 1, 64) &&
+        isValidGroupSettings(data.settings) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSdpMap(sdpMap) {
+      return sdpMap == null || (
+        sdpMap is map &&
+        hasOnlyAllowedFields(sdpMap, ['sdp', 'type']) &&
+        isValidOptionalString(sdpMap, 'sdp', 0, 50000) &&
+        isValidOptionalString(sdpMap, 'type', 0, 32)
+      );
+    }
+
+    function isValidCall(data, callId) {
+      return hasOnlyAllowedFields(data, [
+          'callId', 'callerId', 'callerName', 'callerPhoto',
+          'receiverId', 'receiverName', 'receiverPhoto',
+          'status', 'sdpOffer', 'sdpAnswer', 'timestamp'
+        ]) &&
+        hasRequiredFields(data, ['callId', 'callerId', 'receiverId', 'status', 'timestamp']) &&
+        data.callId is string && data.callId == callId &&
+        validStringLength(data, 'callerId', 1, 128) &&
+        isValidOptionalString(data, 'callerName', 0, 100) &&
+        isValidOptionalString(data, 'callerPhoto', 0, 350000) &&
+        validStringLength(data, 'receiverId', 1, 128) &&
+        isValidOptionalString(data, 'receiverName', 0, 100) &&
+        isValidOptionalString(data, 'receiverPhoto', 0, 350000) &&
+        data.status in ['dialled', 'accepted', 'rejected', 'ended'] &&
+        (!('sdpOffer' in data) || isValidSdpMap(data.sdpOffer)) &&
+        (!('sdpAnswer' in data) || isValidSdpMap(data.sdpAnswer)) &&
+        data.timestamp is timestamp;
+    }
+
+    function isValidCallStatusTransition(oldStatus, newStatus) {
+      return newStatus == oldStatus ||
+        (oldStatus == 'dialled' && newStatus in ['accepted', 'rejected', 'ended']) ||
+        (oldStatus == 'accepted' && newStatus == 'ended') ||
+        (oldStatus == 'rejected' && newStatus == 'ended');
+    }
+
+    function isValidIceCandidate(data) {
+      return hasOnlyAllowedFields(data, ['candidate', 'senderName', 'createdAt']) &&
+        hasRequiredFields(data, ['candidate', 'senderName', 'createdAt']) &&
+        data.candidate is map && data.candidate.size() <= 20 &&
+        data.senderName in ['caller', 'callee'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data, notificationId) {
+      return hasOnlyAllowedFields(data, [
+          'notificationId', 'senderId', 'senderName', 'senderPhoto',
+          'receiverId', 'type', 'postId', 'chatId', 'message',
+          'isRead', 'timestamp'
+        ]) &&
+        hasRequiredFields(data, [
+          'notificationId', 'senderId', 'receiverId', 'type',
+          'message', 'isRead', 'timestamp'
+        ]) &&
+        data.notificationId is string && data.notificationId == notificationId &&
+        validStringLength(data, 'senderId', 1, 128) &&
+        isValidOptionalString(data, 'senderName', 0, 100) &&
+        isValidOptionalString(data, 'senderPhoto', 0, 350000) &&
+        validStringLength(data, 'receiverId', 1, 128) &&
+        data.type in ['like', 'comment', 'follow', 'message', 'group_invite', 'missed_call'] &&
+        isValidOptionalString(data, 'postId', 0, 128) &&
+        isValidOptionalString(data, 'chatId', 0, 200) &&
+        validStringLength(data, 'message', 1, 500) &&
+        data.isRead is bool &&
+        data.timestamp is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
     // Users Collection
     match /users/{userId} {
       allow read: if isAuthenticated();
-      allow create, delete: if isOwner(userId);
-      allow update: if isOwner(userId) || isAdmin() || (
-        isAuthenticated() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followers'])
-      );
+
+      // Prevent self-escalation on account creation: privileged fields must be false/null/omitted,
+      // and non-admins cannot claim the reserved owner handle 'taezeem'.
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.get('isAdmin', false) == false &&
+        request.resource.data.get('isBanned', false) == false &&
+        request.resource.data.get('isVerified', false) == false &&
+        request.resource.data.get('customBadge', null) == null &&
+        request.resource.data.get('customBadgeText', null) == null &&
+        request.resource.data.get('customBadgeColor', null) == null &&
+        request.resource.data.get('customBadgeIcon', null) == null &&
+        (
+          isSuperAdmin() ||
+          !isReservedOwnerHandle(request.resource.data)
+        );
+
+      allow update: if isAuthenticated() &&
+        uidNotModified() &&
+        isValidUser(request.resource.data, userId) && (
+          // 1. Self-update (non-admin): cannot modify privileged fields, createdAt,
+          //    followers list, or change username to the reserved owner handle 'taezeem'.
+          (
+            isOwner(userId) &&
+            privilegedUserFieldsUnchanged() &&
+            userCreatedAtProtected() &&
+            request.resource.data.get('followers', []) == resource.data.get('followers', []) &&
+            (
+              isSuperAdmin() ||
+              isReservedOwnerHandle(resource.data) ||
+              !isReservedOwnerHandle(request.resource.data)
+            )
+          ) ||
+          // 2. SuperAdmin (@taezeem / admin custom claim): full user moderation & promotion.
+          isSuperAdmin() ||
+          // 3. Regular Admin: can moderate non-admin, non-owner accounts without toggling isAdmin.
+          (
+            isAdmin() &&
+            !isReservedOwnerHandle(resource.data) &&
+            resource.data.get('isAdmin', false) == false &&
+            request.resource.data.get('isAdmin', false) == false
+          ) ||
+          // 4. Follow / Unfollow by another authenticated user: can only toggle own UID in followers.
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followers']) &&
+            onlyToggledOwnUid(
+              resource.data.get('followers', []),
+              request.resource.data.followers,
+              10000
+            )
+          )
+        );
+
+      allow delete: if isOwner(userId) || isSuperAdmin();
 
       match /bookmarks/{postId} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidBookmark(request.resource.data, postId);
+        allow update: if isOwner(userId) && isValidBookmark(request.resource.data, postId);
+        allow delete: if isOwner(userId);
       }
 
       match /highlights/{highlightId} {
         allow read: if isAuthenticated();
-        allow write: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidHighlight(request.resource.data, highlightId);
+        allow update: if isOwner(userId) &&
+          isValidHighlight(request.resource.data, highlightId) &&
+          areImmutableFieldsUnchanged(['highlightId', 'createdAt']);
+        allow delete: if isOwner(userId) || isAdmin();
       }
     }
 
     // Instagram Notes Collection (24h text + Sine music notes)
     match /notes/{noteAuthorId} {
       allow read: if isAuthenticated();
-      allow create, delete: if isOwner(noteAuthorId);
-      allow update: if isOwner(noteAuthorId) || (
-        isAuthenticated() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
-      );
+
+      allow create: if isOwner(noteAuthorId) &&
+        isValidNote(request.resource.data, noteAuthorId) &&
+        request.resource.data.get('likes', []).size() == 0;
+
+      allow update: if isAuthenticated() &&
+        isValidNote(request.resource.data, noteAuthorId) && (
+          // Author publishing/replacing their 24h note
+          isOwner(noteAuthorId) ||
+          // Another user toggling their own like on the note
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
+            onlyToggledOwnUid(
+              resource.data.get('likes', []),
+              request.resource.data.likes,
+              10000
+            )
+          )
+        );
+
+      allow delete: if isOwner(noteAuthorId) || isAdmin();
     }
 
     // Posts Collection
     match /posts/{postId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
-      allow update: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorId == request.auth.uid &&
+        isValidPost(request.resource.data, postId) &&
+        request.resource.data.likes.size() == 0 &&
+        request.resource.data.likesCount == 0 &&
+        request.resource.data.commentsCount == 0;
+
+      allow update: if isAuthenticated() &&
+        isValidPost(request.resource.data, postId) &&
+        areImmutableFieldsUnchanged(['postId', 'authorId', 'createdAt']) && (
+          // 1. Author or Admin updating post metadata
+          (
+            (resource.data.authorId == request.auth.uid || isAdmin()) &&
+            areImmutableFieldsUnchanged(['likes', 'likesCount', 'commentsCount'])
+          ) ||
+          // 2. Authenticated user toggling their own like & keeping likesCount consistent
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likesCount']) &&
+            onlyToggledOwnUid(
+              resource.data.get('likes', []),
+              request.resource.data.likes,
+              100000
+            ) &&
+            request.resource.data.likesCount == request.resource.data.likes.size()
+          ) ||
+          // 3. Authenticated user incrementing commentsCount by +1 when comments are enabled
+          (
+            resource.data.get('commentsDisabled', false) == false &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount']) &&
+            request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1
+          )
+        );
+
       allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
 
       match /comments/{commentId} {
         allow read: if isAuthenticated();
-        allow create: if isAuthenticated();
-        allow update, delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
+
+        allow create: if isAuthenticated() &&
+          request.resource.data.authorId == request.auth.uid &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.get('commentsDisabled', false) == false &&
+          isValidPostComment(request.resource.data, postId, commentId);
+
+        allow update: if isAuthenticated() &&
+          (resource.data.authorId == request.auth.uid || isAdmin()) &&
+          isValidPostComment(request.resource.data, postId, commentId) &&
+          areImmutableFieldsUnchanged(['commentId', 'postId', 'authorId', 'createdAt']);
+
+        allow delete: if isAuthenticated() && (
+          resource.data.authorId == request.auth.uid ||
+          (exists(/databases/$(database)/documents/posts/$(postId)) &&
+            get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid) ||
+          isAdmin()
+        );
       }
     }
 
     // Chats Collection
     match /chats/{chatId} {
-      allow read: if isAuthenticated() && request.auth.uid in resource.data.participants;
-      allow create: if isAuthenticated() && request.auth.uid in request.resource.data.participants;
-      allow update: if isAuthenticated() && request.auth.uid in resource.data.participants;
-      allow delete: if isAuthenticated() && request.auth.uid in resource.data.participants;
+      // Allow get when resource == null so deterministic DM creation (`chats/dm_<uid1>_<uid2>`)
+      // can safely check `docRef.get()` before calling `set(...)`.
+      // Also allow get on group chat docs backed by /groups/{chatId} so joinGroupViaInvite's
+      // transaction.get(chatRef) succeeds before adding the caller to participants.
+      allow get: if isAuthenticated() && (
+        resource == null ||
+        request.auth.uid in resource.data.participants ||
+        (resource.data.type == 'group' && exists(/databases/$(database)/documents/groups/$(chatId)))
+      );
+
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.participants;
+
+      allow create: if isAuthenticated() &&
+        isValidChat(request.resource.data, chatId) &&
+        request.auth.uid in request.resource.data.participants &&
+        request.resource.data.participants.size() >= 1 && (
+          (request.resource.data.type == 'direct' &&
+            isValidDirectChatId(chatId, request.resource.data.participants)) ||
+          request.resource.data.type == 'group'
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidChat(request.resource.data, chatId) &&
+        areImmutableFieldsUnchanged(['chatId', 'type', 'createdAt']) && (
+          // 1. Existing participant updating messaging state (lastMessage, unreadCount, pinnedMessage, themeKey, updatedAt)
+          (
+            request.auth.uid in resource.data.participants &&
+            areImmutableFieldsUnchanged(['participants'])
+          ) ||
+          // 2. Non-member joining an existing group chat via invite transaction (adds ONLY own UID + own unreadCount=0)
+          (
+            resource.data.type == 'group' &&
+            exists(/databases/$(database)/documents/groups/$(chatId)) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants', 'unreadCount']) &&
+            onlyAddedOwnUid(resource.data.participants, request.resource.data.participants, 500) &&
+            request.resource.data.unreadCount is map &&
+            request.resource.data.unreadCount.diff(resource.data.get('unreadCount', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+            request.resource.data.unreadCount[request.auth.uid] == 0 &&
+            request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(chatId)).data.members
+          ) ||
+          // 3. Existing group member leaving the group chat themselves (removes ONLY own UID)
+          (
+            resource.data.type == 'group' &&
+            request.auth.uid in resource.data.participants &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants', 'unreadCount']) &&
+            onlyRemovedOwnUid(resource.data.participants, request.resource.data.participants) &&
+            request.resource.data.unreadCount is map &&
+            request.resource.data.unreadCount.diff(resource.data.get('unreadCount', {})).affectedKeys().hasOnly([request.auth.uid])
+          ) ||
+          // 4. Group Admin or App Admin removing a member from a group chat
+          (
+            resource.data.type == 'group' &&
+            request.auth.uid in resource.data.participants &&
+            (isGroupAdmin(chatId) || isAdmin()) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants', 'unreadCount'])
+          )
+        );
+
+      allow delete: if isAuthenticated() && (
+        (resource.data.type == 'direct' && request.auth.uid in resource.data.participants) ||
+        (resource.data.type == 'group' && (isGroupAdmin(chatId) || isAdmin()))
+      );
 
       match /messages/{messageId} {
-        allow read, write: if isAuthenticated() &&
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        allow read: if isChatParticipant(chatId);
+
+        allow create: if isChatParticipant(chatId) &&
+          canSendMessageInChat(chatId) &&
+          request.resource.data.senderId == request.auth.uid &&
+          isValidMessage(request.resource.data, messageId);
+
+        allow update: if isChatParticipant(chatId) &&
+          isValidMessage(request.resource.data, messageId) &&
+          areImmutableFieldsUnchanged(['messageId', 'senderId', 'timestamp']) && (
+            // 1. Sender or App Admin editing or soft-deleting message
+            (resource.data.senderId == request.auth.uid || isAdmin()) ||
+            // 2. Any participant toggling emoji reactions
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']) ||
+            // 3. Any participant pinning / unpinning a message
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isPinned'])
+          );
+
+        allow delete: if isChatParticipant(chatId) &&
+          (resource.data.senderId == request.auth.uid || isAdmin());
       }
     }
 
     // Typing Collection
     match /typing/{chatId} {
-      allow read, write: if isAuthenticated();
+      allow read: if isChatParticipant(chatId);
+
+      allow create: if isChatParticipant(chatId) &&
+        request.resource.data.keys().hasOnly([request.auth.uid]) &&
+        request.resource.data[request.auth.uid] is bool;
+
+      allow update: if isChatParticipant(chatId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.auth.uid]) &&
+        request.resource.data[request.auth.uid] is bool;
+
+      allow delete: if false;
     }
 
     // Stories / Statuses Collection
     match /statuses/{authorId} {
       allow read: if isAuthenticated();
+      allow write: if false;
 
       match /status_items/{statusId} {
         allow read: if isAuthenticated();
-        allow create, delete: if isAuthenticated() && (authorId == request.auth.uid || isAdmin());
-        allow update: if isAuthenticated() && (
-          authorId == request.auth.uid ||
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers', 'viewsCount', 'viewerTimestamps', 'likes'])
-        );
+
+        allow create: if (isOwner(authorId) || isAdmin()) &&
+          isValidStatusItem(request.resource.data, authorId, statusId) &&
+          request.resource.data.get('viewers', []).size() == 0 &&
+          request.resource.data.get('viewsCount', 0) == 0 &&
+          request.resource.data.get('likes', []).size() == 0;
+
+        allow update: if isAuthenticated() &&
+          isValidStatusItem(request.resource.data, authorId, statusId) &&
+          areImmutableFieldsUnchanged(['statusId', 'authorId', 'createdAt']) && (
+            // 1. Author or Admin updating status
+            (isOwner(authorId) || isAdmin()) ||
+            // 2. Viewer recording their own view (only adds own UID & timestamp)
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers', 'viewsCount', 'viewerTimestamps']) &&
+              onlyAddedOwnUid(resource.data.get('viewers', []), request.resource.data.viewers, 10000) &&
+              request.resource.data.viewsCount == request.resource.data.viewers.size() &&
+              request.resource.data.viewerTimestamps is map &&
+              request.resource.data.viewerTimestamps.diff(resource.data.get('viewerTimestamps', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+              request.resource.data.viewerTimestamps[request.auth.uid] is timestamp
+            ) ||
+            // 3. Authenticated user toggling their own like on the status
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
+              onlyToggledOwnUid(resource.data.get('likes', []), request.resource.data.likes, 10000)
+            )
+          );
+
+        allow delete: if isOwner(authorId) || isAdmin();
       }
     }
 
+    // CollectionGroup rule for active stories feed (`StatusRepository.getAllActiveStatuses`)
     match /{path=**}/status_items/{statusId} {
       allow read: if isAuthenticated();
     }
 
-    // Calls Collection
+    // Calls Collection (WebRTC Signaling)
     match /calls/{callId} {
-      allow read, write: if isAuthenticated();
+      allow read: if isAuthenticated() && (
+        resource.data.callerId == request.auth.uid ||
+        resource.data.receiverId == request.auth.uid
+      );
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.callerId == request.auth.uid &&
+        request.resource.data.status == 'dialled' &&
+        isValidCall(request.resource.data, callId);
+
+      allow update: if isAuthenticated() &&
+        (resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid) &&
+        isValidCall(request.resource.data, callId) &&
+        areImmutableFieldsUnchanged([
+          'callId', 'callerId', 'callerName', 'callerPhoto',
+          'receiverId', 'receiverName', 'receiverPhoto', 'timestamp'
+        ]) &&
+        isValidCallStatusTransition(resource.data.status, request.resource.data.status);
+
+      allow delete: if isAuthenticated() && (
+        resource.data.callerId == request.auth.uid ||
+        resource.data.receiverId == request.auth.uid ||
+        isAdmin()
+      );
 
       match /candidates/{candidateId} {
-        allow read, write: if isAuthenticated();
+        allow read: if isCallParticipant(callId);
+        allow create: if isCallParticipant(callId) && isValidIceCandidate(request.resource.data);
+        allow update: if false;
+        allow delete: if isCallParticipant(callId);
       }
     }
 
     // Notifications Collection
     match /notifications/{notificationId} {
-      allow create: if isAuthenticated();
-      allow read, update, delete: if isAuthenticated() && resource.data.receiverId == request.auth.uid;
+      allow read: if isAuthenticated() && resource.data.receiverId == request.auth.uid;
+
+      allow create: if isAuthenticated() &&
+        isValidNotification(request.resource.data, notificationId) &&
+        request.resource.data.isRead == false && (
+          request.resource.data.senderId == request.auth.uid ||
+          (
+            request.resource.data.receiverId == request.auth.uid &&
+            request.resource.data.type == 'missed_call'
+          )
+        );
+
+      allow update: if isAuthenticated() &&
+        resource.data.receiverId == request.auth.uid &&
+        isValidNotification(request.resource.data, notificationId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isAuthenticated() && (
+        resource.data.receiverId == request.auth.uid ||
+        isAdmin()
+      );
     }
 
     // Reels Collection
     match /reels/{reelId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
-      allow update: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorId == request.auth.uid &&
+        isValidReel(request.resource.data, reelId) &&
+        request.resource.data.likes.size() == 0 &&
+        request.resource.data.get('commentsCount', 0) == 0;
+
+      allow update: if isAuthenticated() &&
+        isValidReel(request.resource.data, reelId) &&
+        areImmutableFieldsUnchanged(['reelId', 'authorId', 'createdAt']) && (
+          // 1. Author or Admin updating reel caption/metadata
+          (
+            (resource.data.authorId == request.auth.uid || isAdmin()) &&
+            areImmutableFieldsUnchanged(['likes', 'commentsCount'])
+          ) ||
+          // 2. Authenticated user toggling their own like
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
+            onlyToggledOwnUid(resource.data.get('likes', []), request.resource.data.likes, 100000)
+          ) ||
+          // 3. Authenticated user incrementing commentsCount by +1 after commenting
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount']) &&
+            request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1
+          )
+        );
+
       allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
 
       match /comments/{commentId} {
         allow read: if isAuthenticated();
-        allow create: if isAuthenticated();
-        allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
+
+        allow create: if isAuthenticated() &&
+          request.resource.data.authorId == request.auth.uid &&
+          exists(/databases/$(database)/documents/reels/$(reelId)) &&
+          isValidReelComment(request.resource.data, commentId);
+
+        allow update: if isAuthenticated() &&
+          (resource.data.authorId == request.auth.uid || isAdmin()) &&
+          isValidReelComment(request.resource.data, commentId) &&
+          areImmutableFieldsUnchanged(['commentId', 'authorId', 'createdAt']);
+
+        allow delete: if isAuthenticated() && (
+          resource.data.authorId == request.auth.uid ||
+          (exists(/databases/$(database)/documents/reels/$(reelId)) &&
+            get(/databases/$(database)/documents/reels/$(reelId)).data.authorId == request.auth.uid) ||
+          isAdmin()
+        );
       }
     }
 
     // Groups Collection
     match /groups/{groupId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.auth.uid in request.resource.data.members;
-      allow update: if isAuthenticated() && (
-        request.auth.uid in resource.data.members ||
-        request.auth.uid in resource.data.admins
+
+      allow create: if isAuthenticated() &&
+        isValidGroup(request.resource.data, groupId) &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.auth.uid in request.resource.data.members &&
+        request.auth.uid in request.resource.data.admins &&
+        request.resource.data.members.size() >= 1 &&
+        request.resource.data.admins.size() >= 1;
+
+      allow update: if isAuthenticated() &&
+        isValidGroup(request.resource.data, groupId) &&
+        areImmutableFieldsUnchanged(['groupId', 'createdBy', 'createdAt']) && (
+          // 1. Group Admin or App Admin: manage settings, admins, members, or info
+          (request.auth.uid in resource.data.admins || isAdmin()) ||
+          // 2. Joining a group via invite: non-member can ONLY add their own UID to `members`
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+            onlyAddedOwnUid(resource.data.members, request.resource.data.members, 500)
+          ) ||
+          // 3. Regular member leaving the group: can ONLY remove their own UID from `members` (and `admins` unchanged)
+          (
+            request.auth.uid in resource.data.members &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'admins']) &&
+            onlyRemovedOwnUid(resource.data.members, request.resource.data.members) &&
+            request.resource.data.admins == resource.data.admins
+          ) ||
+          // 4. Regular member editing group info only when onlyAdminsCanEditInfo is false
+          (
+            request.auth.uid in resource.data.members &&
+            resource.data.settings.get('onlyAdminsCanEditInfo', true) == false &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'photoURL'])
+          )
+        );
+
+      allow delete: if isAuthenticated() && (
+        request.auth.uid in resource.data.admins ||
+        isAdmin()
       );
-      allow delete: if isAuthenticated() && request.auth.uid in resource.data.admins;
+    }
+
+    // Default Deny Everything Else
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

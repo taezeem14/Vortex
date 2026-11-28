@@ -72,7 +72,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
 
       if (mounted) {
         context.showSnackBar('Group created successfully!');
-        context.go('/chat/${group.groupId}');
+        context.pushReplacement('/group-chat/${group.groupId}');
       }
     } catch (e) {
       if (mounted) {
@@ -188,7 +188,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
                         trailing: Checkbox(
                           value: isSelected,
                           activeColor: AppColors.primaryAccent,
-                          checkColor: Colors.black,
+                          checkColor: Colors.white,
                           onChanged: (_) => _toggleMember(user.uid),
                         ),
                         onTap: () => _toggleMember(user.uid),

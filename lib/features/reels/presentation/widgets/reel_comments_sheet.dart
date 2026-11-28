@@ -24,7 +24,14 @@ class ReelCommentsSheet extends ConsumerStatefulWidget {
 
 class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
   final TextEditingController _commentController = TextEditingController();
+  late final Stream<List<Map<String, dynamic>>> _commentsStream;
   bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _commentsStream = ref.read(reelRepositoryProvider).getReelCommentsStream(widget.reelId);
+  }
 
   @override
   void dispose() {
@@ -70,17 +77,18 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final reelRepo = ref.watch(reelRepositoryProvider);
-    final commentsStream = reelRepo.getReelCommentsStream(widget.reelId);
-
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.65,
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainer,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        border: Border.all(color: AppColors.hairlineBorder),
-      ),
-      child: Column(
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.65,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainer,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          border: Border.all(color: AppColors.hairlineBorder),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
         children: [
           // Drag handle
           const SizedBox(height: 12),
@@ -118,8 +126,16 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
           // Comments List
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: commentsStream,
+              stream: _commentsStream,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Could not load comments',
+                      style: AppTextStyles.smMuted,
+                    ),
+                  );
+                }
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return Center(
                     child: CircularProgressIndicator(
@@ -154,6 +170,7 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
                     final comment = comments[index];
                     final authorId = comment['authorId'] as String? ?? '';
                     final text = comment['text'] as String? ?? '';
+                    if (authorId.isEmpty) return const SizedBox.shrink();
                     final rawCreated = comment['createdAt'];
                     String timeAgo = '';
                     if (rawCreated is Timestamp) {
@@ -217,12 +234,7 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
 
           // Input Bar
           Container(
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 12,
-              top: 10,
-              bottom: MediaQuery.of(context).viewInsets.bottom + 12,
-            ),
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
             decoration: BoxDecoration(
               color: AppColors.elevatedSurface,
               border: Border(top: BorderSide(color: AppColors.hairlineBorder)),
@@ -255,13 +267,13 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.black),
+                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                             ),
                           )
                         : const Icon(
                             Icons.arrow_upward_rounded,
                             size: 18,
-                            color: Colors.black,
+                            color: Colors.white,
                           ),
                   ),
                 ),
@@ -269,6 +281,8 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

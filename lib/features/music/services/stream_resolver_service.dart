@@ -67,26 +67,36 @@ class StreamResolverService {
         .timeout(const Duration(seconds: 25), onTimeout: () => <String>[]);
     _inFlightResolutions[cacheKey] = future;
     return future.whenComplete(() {
-      _inFlightResolutions.remove(cacheKey);
+      if (identical(_inFlightResolutions[cacheKey], future)) {
+        _inFlightResolutions.remove(cacheKey);
+      }
     });
   }
 
   static Future<List<String>> _resolveCandidatesInternal(Song song, String cacheKey) async {
     final s = song.streamUrl;
 
-    // 1. Direct non-YouTube audio URL
-    if (s.startsWith('http://') || s.startsWith('https://')) {
+    // 1. Direct non-YouTube audio URL (skip expired googlevideo URLs so they re-resolve cleanly)
+    if (s.startsWith('https://') || s.startsWith('http://')) {
       final uri = Uri.tryParse(s);
       final host = uri?.host.toLowerCase() ?? '';
       final isYouTubeUrl = host.contains('youtube.com') || host.contains('youtu.be');
+      final isGoogleVideo = host.contains('googlevideo.com');
+      bool isExpiredGoogleVideo = false;
+      if (isGoogleVideo) {
+        final expireSec = int.tryParse(uri?.queryParameters['expire'] ?? '');
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        isExpiredGoogleVideo = expireSec == null || expireSec <= nowSec + 300;
+      }
       if (!isYouTubeUrl &&
+          !isExpiredGoogleVideo &&
           (s.contains('.mp3') ||
               s.contains('.m4a') ||
               s.contains('.aac') ||
               s.contains('.opus') ||
               s.contains('.ogg') ||
               s.contains('.webm') ||
-              s.contains('googlevideo.com'))) {
+              isGoogleVideo)) {
         _cacheStreams(cacheKey, [s]);
         return [s];
       }

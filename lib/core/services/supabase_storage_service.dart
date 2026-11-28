@@ -7,17 +7,16 @@ class SupabaseStorageService {
   static SupabaseClient get _supabase => Supabase.instance.client;
   static const String bucketName = 'vortex-media';
 
-  /// Uploads a file to Supabase Storage (vortex-media bucket) and returns its public URL.
-  /// Falls back to Firebase Storage if Supabase bucket RLS blocks anonymous client uploads.
+  /// Streams a File to Supabase Storage (`vortex-media` bucket) without loading
+  /// large videos fully into RAM, falling back to Firebase Storage if needed.
   static Future<String> uploadFile(File file, String path) async {
-    final ext = path.split('.').last.toLowerCase();
+    final ext = _extractExtension(path);
     final contentType = _contentTypeForExtension(ext);
 
     try {
-      final bytes = await file.readAsBytes();
-      await _supabase.storage.from(bucketName).uploadBinary(
+      await _supabase.storage.from(bucketName).upload(
             path,
-            bytes,
+            file,
             fileOptions: FileOptions(
               upsert: true,
               contentType: contentType,
@@ -45,14 +44,59 @@ class SupabaseStorageService {
     }
   }
 
+  /// Uploads raw bytes (Web-safe) to Supabase Storage with Firebase Storage fallback.
+  static Future<String> uploadBytes(Uint8List bytes, String path) async {
+    final ext = _extractExtension(path);
+    final contentType = _contentTypeForExtension(ext);
+
+    try {
+      await _supabase.storage.from(bucketName).uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(
+              upsert: true,
+              contentType: contentType,
+            ),
+          );
+      return _supabase.storage.from(bucketName).getPublicUrl(path);
+    } catch (e) {
+      debugPrint('Supabase Storage uploadBytes error ($e). Falling back to Firebase Storage...');
+      final ref = FirebaseStorage.instance.ref().child(path);
+      final task = await ref.putData(
+        bytes,
+        SettableMetadata(contentType: contentType),
+      );
+      return await task.ref.getDownloadURL();
+    }
+  }
+
+  static String _extractExtension(String path) {
+    final clean = path.split('?').first;
+    final lastDot = clean.lastIndexOf('.');
+    if (lastDot == -1 || lastDot == clean.length - 1) return '';
+    return clean.substring(lastDot + 1).toLowerCase();
+  }
+
   static String _contentTypeForExtension(String ext) {
     switch (ext) {
       case 'm4a':
         return 'audio/mp4';
       case 'mp3':
         return 'audio/mpeg';
+      case 'aac':
+        return 'audio/aac';
+      case 'wav':
+        return 'audio/wav';
+      case 'ogg':
+        return 'audio/ogg';
       case 'mp4':
         return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
+      case 'webm':
+        return 'video/webm';
+      case 'mkv':
+        return 'video/x-matroska';
       case 'jpg':
       case 'jpeg':
         return 'image/jpeg';
@@ -60,6 +104,12 @@ class SupabaseStorageService {
         return 'image/png';
       case 'webp':
         return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'heic':
+        return 'image/heic';
+      case 'heif':
+        return 'image/heif';
       case 'pdf':
         return 'application/pdf';
       default:

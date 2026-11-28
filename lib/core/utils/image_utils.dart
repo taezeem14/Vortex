@@ -1,20 +1,20 @@
 import 'dart:convert';
 import 'dart:io' as io;
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:path_provider/path_provider.dart';
 
 class ImageUtils {
-  static Future<io.File> compressImage(io.File file, {int quality = 75, int minWidth = 1080, int minHeight = 1080}) async {
+  static Future<io.File> compressImage(io.File file, {int quality = 78, int minWidth = 1080, int minHeight = 1080}) async {
+    if (kIsWeb) return file;
     try {
-      final filePath = file.absolute.path;
-      final lastIndex = filePath.lastIndexOf(RegExp(r'\.'));
-      if (lastIndex == -1) return file;
-      final outPath = "${filePath.substring(0, lastIndex)}_${DateTime.now().millisecondsSinceEpoch}_compressed.webp";
+      final tempDir = await getTemporaryDirectory();
+      final outPath = '${tempDir.path}${io.Platform.pathSeparator}vortex_${DateTime.now().microsecondsSinceEpoch}.webp';
 
       final result = await FlutterImageCompress.compressAndGetFile(
-        filePath,
+        file.absolute.path,
         outPath,
         quality: quality,
         format: CompressFormat.webp,

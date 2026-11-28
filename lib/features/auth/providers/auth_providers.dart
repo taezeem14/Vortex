@@ -21,7 +21,11 @@ final currentUserDocProvider = StreamProvider<UserModel?>((ref) {
 
 class UsernameSetupCompletedNotifier extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() {
+    // Automatically reset whenever the signed-in user changes or signs out.
+    ref.watch(authStateProvider.select((s) => s.value?.uid));
+    return false;
+  }
 
   void setCompleted(bool value) {
     state = value;
@@ -31,4 +35,3 @@ class UsernameSetupCompletedNotifier extends Notifier<bool> {
 final usernameSetupCompletedProvider = NotifierProvider<UsernameSetupCompletedNotifier, bool>(
   UsernameSetupCompletedNotifier.new,
 );
-

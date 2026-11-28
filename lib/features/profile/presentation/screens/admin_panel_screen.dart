@@ -46,6 +46,26 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
   Widget build(BuildContext context) {
     final allUsersAsync = ref.watch(allUsersProvider);
     final currentUserDoc = ref.watch(currentUserDocProvider).value;
+    final isAuthorized = currentUserDoc != null &&
+        (currentUserDoc.username.toLowerCase() == 'taezeem' || currentUserDoc.isAdmin);
+
+    if (!isAuthorized) {
+      return Scaffold(
+        backgroundColor: AppColors.primaryBackground,
+        appBar: AppBar(
+          backgroundColor: AppColors.secondaryBackground,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(PhosphorIcons.caretLeft(), color: AppColors.primaryText),
+            onPressed: () => Navigator.pop(context),
+          ),
+          title: Text('Admin Control Panel', style: AppTextStyles.mdBold),
+        ),
+        body: Center(
+          child: Text('Admin permissions required.', style: AppTextStyles.smMuted),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.primaryBackground,
@@ -101,11 +121,11 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                 final manageableUsers = users.where((u) {
                   final matchesSearch = u.displayName.toLowerCase().contains(_searchQuery) ||
                       u.username.toLowerCase().contains(_searchQuery);
-                  final isSelf = currentUserDoc != null && u.uid == currentUserDoc.uid;
+                  final isSelf = u.uid == currentUserDoc.uid;
                   final isOwner = u.username.toLowerCase() == 'taezeem';
                   final isTargetAdmin = u.isAdmin;
 
-                  final isCurrentUserOwner = currentUserDoc?.username.toLowerCase() == 'taezeem';
+                  final isCurrentUserOwner = currentUserDoc.username.toLowerCase() == 'taezeem';
                   if (!isCurrentUserOwner && (isTargetAdmin || isOwner)) {
                     return false;
                   }
@@ -157,7 +177,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                         color: AppColors.secondaryAccent,
                       ),
                       onTap: () {
-                        final isOwner = currentUserDoc?.username.toLowerCase() == 'taezeem';
+                        final isOwner = currentUserDoc.username.toLowerCase() == 'taezeem';
                         _showManageUserSheet(context, user, isOwner);
                       },
                     );
@@ -199,6 +219,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
   String? _selectedColor;
   String? _selectedIcon;
   bool _isSaving = false;
+  String? _errorMessage;
 
   final List<Map<String, String>> _colorPresets = [
     {'name': 'Gold', 'value': '#FFD700'},
@@ -235,6 +256,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
   Future<void> _saveChanges() async {
     setState(() {
       _isSaving = true;
+      _errorMessage = null;
     });
 
     try {
@@ -256,7 +278,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('User profile updated successfully.'),
+            content: Text('User profile updated successfully.', style: TextStyle(color: Colors.white)),
             backgroundColor: Colors.green,
           ),
         );
@@ -265,13 +287,8 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
       if (mounted) {
         setState(() {
           _isSaving = false;
+          _errorMessage = 'Error updating user: $e';
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error updating user: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
       }
     }
   }
@@ -315,8 +332,8 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
 
               // Switches
               SwitchListTile(
-                title: const Text('Verified Blue/Green Tick'),
-                subtitle: const Text('Render verified check next to name'),
+                title: Text('Verified Blue/Green Tick', style: AppTextStyles.baseRegular),
+                subtitle: Text('Render verified check next to name', style: AppTextStyles.xsRegular),
                 value: _isVerified,
                 activeThumbColor: AppColors.primaryAccent,
                 onChanged: (val) {
@@ -326,8 +343,8 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                 },
               ),
               SwitchListTile(
-                title: const Text('Promote to Admin'),
-                subtitle: const Text('Grant full control & admin panel access'),
+                title: Text('Promote to Admin', style: AppTextStyles.baseRegular),
+                subtitle: Text('Grant full control & admin panel access', style: AppTextStyles.xsRegular),
                 value: _isAdmin,
                 activeThumbColor: AppColors.primaryAccent,
                 onChanged: widget.isCurrentUserOwner ? (val) {
@@ -344,6 +361,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
               const SizedBox(height: 12),
               TextField(
                 controller: _badgeTextController,
+                style: AppTextStyles.baseRegular,
                 decoration: InputDecoration(
                   labelText: 'Badge Text (e.g., VIP, Dev)',
                   hintText: 'Leave empty for no custom badge',
@@ -377,7 +395,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                           color: color,
                           shape: BoxShape.circle,
                           border: isSelected
-                              ? Border.all(color: Colors.white, width: 2)
+                              ? Border.all(color: AppColors.primaryText, width: 2.5)
                               : null,
                         ),
                       ),
@@ -406,7 +424,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                         child: Text(
                           'None',
                           style: TextStyle(
-                            color: _selectedIcon == null ? Colors.black : Colors.white,
+                            color: _selectedIcon == null ? Colors.white : AppColors.primaryText,
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
@@ -434,7 +452,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                           child: Icon(
                             icon,
                             size: 16,
-                            color: isSelected ? Colors.black : Colors.white,
+                            color: isSelected ? Colors.white : AppColors.primaryText,
                           ),
                         ),
                       );
@@ -473,7 +491,23 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                 const SizedBox(height: 16),
               ],
 
-              const SizedBox(height: 16),
+              if (_errorMessage != null) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.destructive.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    style: AppTextStyles.xsRegular.copyWith(color: AppColors.destructive),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 8),
 
               // Save / Cancel Buttons
               Row(
@@ -486,7 +520,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                       onPressed: () => Navigator.pop(context),
-                      child: Text('Cancel', style: AppTextStyles.baseBold.copyWith(color: Colors.white)),
+                      child: Text('Cancel', style: AppTextStyles.baseBold.copyWith(color: AppColors.primaryText)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -494,7 +528,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primaryAccent,
-                        foregroundColor: Colors.black,
+                        foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
@@ -503,9 +537,9 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(Colors.black)),
+                              child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(Colors.white)),
                             )
-                          : Text('Save Changes', style: AppTextStyles.baseBold.copyWith(color: Colors.black)),
+                          : Text('Save Changes', style: AppTextStyles.baseBold.copyWith(color: Colors.white)),
                     ),
                   ),
                 ],

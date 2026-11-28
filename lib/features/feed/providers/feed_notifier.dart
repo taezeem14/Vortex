@@ -8,19 +8,25 @@ import '../models/post_model.dart';
 import 'feed_state.dart';
 
 class FeedNotifier extends Notifier<FeedState> {
-  late final FirebaseFirestore _firestore;
+  late FirebaseFirestore _firestore;
+  int _fetchSeq = 0;
 
   @override
   FeedState build() {
     _firestore = FirebaseFirestore.instance;
-    Future.microtask(() => fetchInitial());
+    // Reset and re-fetch cleanly whenever the authenticated user changes.
+    final uid = ref.watch(authStateProvider.select((s) => s.value?.uid));
+    if (uid != null) {
+      Future.microtask(() => fetchInitial(force: true));
+    }
     return FeedState.initial();
   }
 
   List<PostModel> _scoreAndSort(List<PostModel> posts, List<String> following) {
+    final now = DateTime.now();
     final scored = posts.map((post) {
       double score = 0.0;
-      final hoursOld = DateTime.now().difference(post.createdAt).inMinutes / 60.0;
+      final hoursOld = (now.difference(post.createdAt).inMinutes / 60.0).clamp(0.0, double.infinity);
 
       // 1. Recency Score
       score += 1000.0 / (1.0 + hoursOld);
@@ -47,27 +53,32 @@ class FeedNotifier extends Notifier<FeedState> {
     return scored.map((e) => e.key).toList();
   }
 
-  Future<void> fetchInitial() async {
-    if (state.isLoading) return;
+  Future<void> fetchInitial({bool force = false}) async {
+    if (state.isLoading && !force) return;
+    final seq = ++_fetchSeq;
 
     state = state.copyWith(isLoading: true);
 
-    // 1. Load from local Hive cache instantly
-    try {
-      final box = Hive.box('feedCache');
-      final cachedList = box.get('cached_posts');
-      if (cachedList != null && state.posts.isEmpty) {
-        final cachedPosts = (cachedList as List).map((item) {
-          final map = Map<String, dynamic>.from(item as Map);
-          if (map['createdAt'] is int) {
-            map['createdAt'] = Timestamp.fromMillisecondsSinceEpoch(map['createdAt'] as int);
+    // 1. Load from local Hive cache instantly on cold start
+    if (state.posts.isEmpty && Hive.isBoxOpen('feedCache')) {
+      try {
+        final box = Hive.box('feedCache');
+        final cachedList = box.get('cached_posts');
+        if (cachedList is List && cachedList.isNotEmpty) {
+          final cachedPosts = cachedList.whereType<Map>().map((item) {
+            final map = Map<String, dynamic>.from(item);
+            if (map['createdAt'] is int) {
+              map['createdAt'] = Timestamp.fromMillisecondsSinceEpoch(map['createdAt'] as int);
+            }
+            return PostModel.fromJson(map);
+          }).toList();
+          if (seq == _fetchSeq) {
+            state = state.copyWith(posts: cachedPosts);
           }
-          return PostModel.fromJson(map);
-        }).toList();
-        state = state.copyWith(posts: cachedPosts);
+        }
+      } catch (e) {
+        debugPrint('FeedNotifier: Error reading Hive cache: $e');
       }
-    } catch (e) {
-      debugPrint('FeedNotifier: Error reading Hive cache: $e');
     }
 
     // 2. Fetch fresh first page from Firestore
@@ -82,21 +93,22 @@ class FeedNotifier extends Notifier<FeedState> {
           .limit(15);
 
       final snapshot = await query.get();
+      if (seq != _fetchSeq) return;
 
       if (snapshot.docs.isEmpty) {
         state = state.copyWith(
           posts: [],
           isLoading: false,
           hasMore: false,
-          lastDoc: null,
+          clearLastDoc: true,
         );
+        if (Hive.isBoxOpen('feedCache')) {
+          await Hive.box('feedCache').delete('cached_posts');
+        }
         return;
       }
 
-      final posts = snapshot.docs
-          .map((doc) => PostModel.fromJson(doc.data()))
-          .toList();
-
+      final posts = snapshot.docs.map((doc) => PostModel.fromJson(doc.data())).toList();
       final sortedPosts = _scoreAndSort(posts, following);
       final lastDoc = snapshot.docs.last;
       final hasMore = snapshot.docs.length == 15;
@@ -109,27 +121,32 @@ class FeedNotifier extends Notifier<FeedState> {
       );
 
       // 3. Serialize and save the sorted first page to Hive cache
-      try {
-        final box = Hive.box('feedCache');
-        final serializedList = sortedPosts.map((p) {
-          final json = p.toJson();
-          if (json['createdAt'] is Timestamp) {
-            json['createdAt'] = (json['createdAt'] as Timestamp).millisecondsSinceEpoch;
-          }
-          return json;
-        }).toList();
-        await box.put('cached_posts', serializedList);
-      } catch (e) {
-        debugPrint('FeedNotifier: Error writing to Hive cache: $e');
+      if (Hive.isBoxOpen('feedCache')) {
+        try {
+          final box = Hive.box('feedCache');
+          final serializedList = sortedPosts.map((p) {
+            final json = Map<String, dynamic>.from(p.toJson());
+            if (json['createdAt'] is Timestamp) {
+              json['createdAt'] = (json['createdAt'] as Timestamp).millisecondsSinceEpoch;
+            }
+            return json;
+          }).toList();
+          await box.put('cached_posts', serializedList);
+        } catch (e) {
+          debugPrint('FeedNotifier: Error writing to Hive cache: $e');
+        }
       }
     } catch (e) {
       debugPrint('FeedNotifier: Error in fetchInitial: $e');
-      state = state.copyWith(isLoading: false);
+      if (seq == _fetchSeq) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 
   Future<void> loadMore() async {
     if (state.isLoading || !state.hasMore || state.lastDoc == null) return;
+    final seq = _fetchSeq;
 
     state = state.copyWith(isLoading: true);
 
@@ -145,20 +162,20 @@ class FeedNotifier extends Notifier<FeedState> {
           .limit(15);
 
       final snapshot = await query.get();
+      if (seq != _fetchSeq) return;
 
       if (snapshot.docs.isEmpty) {
-        state = state.copyWith(
-          isLoading: false,
-          hasMore: false,
-        );
+        state = state.copyWith(isLoading: false, hasMore: false);
         return;
       }
 
-      final posts = snapshot.docs
+      final existingIds = state.posts.map((p) => p.postId).toSet();
+      final freshPosts = snapshot.docs
           .map((doc) => PostModel.fromJson(doc.data()))
+          .where((p) => !existingIds.contains(p.postId))
           .toList();
 
-      final sortedPosts = _scoreAndSort(posts, following);
+      final sortedPosts = _scoreAndSort(freshPosts, following);
       final lastDoc = snapshot.docs.last;
       final hasMore = snapshot.docs.length == 15;
 
@@ -170,7 +187,39 @@ class FeedNotifier extends Notifier<FeedState> {
       );
     } catch (e) {
       debugPrint('FeedNotifier: Error in loadMore: $e');
-      state = state.copyWith(isLoading: false);
+      if (seq == _fetchSeq) {
+        state = state.copyWith(isLoading: false);
+      }
     }
+  }
+
+  void removePost(String postId) {
+    state = state.copyWith(
+      posts: state.posts.where((p) => p.postId != postId).toList(),
+    );
+  }
+
+  void updatePostLike(String postId, String uid, bool liked) {
+    state = state.copyWith(
+      posts: state.posts.map((p) {
+        if (p.postId != postId) return p;
+        final likes = List<String>.from(p.likes);
+        if (liked && !likes.contains(uid)) {
+          likes.add(uid);
+        } else if (!liked) {
+          likes.remove(uid);
+        }
+        return p.copyWith(likes: likes, likesCount: likes.length);
+      }).toList(),
+    );
+  }
+
+  void incrementCommentCount(String postId) {
+    state = state.copyWith(
+      posts: state.posts.map((p) {
+        if (p.postId != postId) return p;
+        return p.copyWith(commentsCount: p.commentsCount + 1);
+      }).toList(),
+    );
   }
 }

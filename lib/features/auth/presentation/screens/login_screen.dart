@@ -115,11 +115,50 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      'Vortex',
-                      style: AppTextStyles.wordmark.copyWith(fontSize: 52),
+                    Container(
+                      width: 78,
+                      height: 78,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF5851DB).withValues(alpha: 0.38),
+                            blurRadius: 26,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: Image.asset(
+                          'assets/icon/vortex_icon.png',
+                          width: 78,
+                          height: 78,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 14),
+                    ShaderMask(
+                      shaderCallback: (bounds) => const LinearGradient(
+                        colors: [
+                          Color(0xFF3B82F6),
+                          Color(0xFF5851DB),
+                          Color(0xFF833AB4),
+                          Color(0xFFC13584),
+                        ],
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
+                      ).createShader(bounds),
+                      child: Text(
+                        'Vortex',
+                        style: AppTextStyles.wordmark.copyWith(
+                          fontSize: 48,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 30),
                     Form(
                       key: _formKey,
                       child: Column(
@@ -153,7 +192,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             width: double.infinity,
                             height: 46,
                             child: ElevatedButton(
-                              onPressed: _handleEmailAuth,
+                              onPressed: _isLoading ? null : _handleEmailAuth,
                               child: Text(_isSignUp ? 'Sign up' : 'Log in'),
                             ),
                           ),

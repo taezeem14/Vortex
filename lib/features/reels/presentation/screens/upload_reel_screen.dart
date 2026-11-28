@@ -38,24 +38,30 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
   }
 
   Future<void> _pickVideo() async {
+    VideoPlayerController? controller;
     try {
       final XFile? pickedFile = await _picker.pickVideo(
         source: ImageSource.gallery,
         maxDuration: const Duration(seconds: 90),
       );
-      if (pickedFile != null) {
-        final file = File(pickedFile.path);
-        final controller = VideoPlayerController.file(file);
-        await controller.initialize();
-        setState(() {
-          _videoFile = file;
-          _videoController?.dispose();
-          _videoController = controller;
-        });
-        controller.play();
-        controller.setLooping(true);
+      if (pickedFile == null || !mounted) return;
+      final file = File(pickedFile.path);
+      controller = VideoPlayerController.file(file);
+      await controller.initialize();
+      if (!mounted) {
+        await controller.dispose();
+        return;
       }
+      final oldController = _videoController;
+      setState(() {
+        _videoFile = file;
+        _videoController = controller;
+      });
+      await oldController?.dispose();
+      await controller.setLooping(true);
+      await controller.play();
     } catch (e) {
+      await controller?.dispose();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error picking video: $e'), backgroundColor: AppColors.destructive),
@@ -71,15 +77,20 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
   }
 
   Future<void> _uploadReel() async {
-    if (_videoFile == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a video first.')),
-      );
+    if (_videoFile == null || _isUploading) {
+      if (_videoFile == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please select a video first.')),
+        );
+      }
       return;
     }
 
     final currentUser = ref.read(authStateProvider).value;
     if (currentUser == null) return;
+
+    await _videoController?.pause();
+    if (!mounted) return;
 
     setState(() {
       _isUploading = true;
@@ -88,9 +99,17 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
 
     try {
       final repo = ref.read(reelRepositoryProvider);
-      final storagePath = 'reels/${currentUser.uid}/${DateTime.now().millisecondsSinceEpoch}.mp4';
-      setState(() => _uploadProgress = 0.45);
+      final rawPath = _videoFile!.path;
+      final dot = rawPath.lastIndexOf('.');
+      final ext = (dot != -1 && dot < rawPath.length - 1)
+          ? rawPath.substring(dot + 1).toLowerCase()
+          : 'mp4';
+      final safeExt = ['mp4', 'mov', 'webm', 'mkv'].contains(ext) ? ext : 'mp4';
+      final storagePath =
+          'reels/${currentUser.uid}/${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+      if (mounted) setState(() => _uploadProgress = 0.45);
       final videoUrl = await repo.uploadVideo(_videoFile!, storagePath);
+      if (!mounted) return;
       setState(() => _uploadProgress = 0.85);
 
       await repo.createReel(
@@ -118,13 +137,15 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: !_isUploading,
+      child: Scaffold(
       backgroundColor: AppColors.primaryBackground,
       appBar: AppBar(
         backgroundColor: AppColors.primaryBackground,
         leading: IconButton(
-          icon: Icon(PhosphorIcons.x(), color: AppColors.primaryText),
-          onPressed: () => context.pop(),
+          icon: Icon(PhosphorIcons.x(), color: _isUploading ? AppColors.mutedText : AppColors.primaryText),
+          onPressed: _isUploading ? null : () => context.pop(),
         ),
         title: Text('New reel', style: AppTextStyles.mdBold),
         actions: [
@@ -199,7 +220,7 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
                 Divider(color: AppColors.borderDivider, height: 1),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: _selectedMusic != null
+                  leading: _selectedMusic != null && _selectedMusic!.song.artworkUrl.isNotEmpty
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(6),
                           child: CachedNetworkImage(
@@ -207,6 +228,7 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
                             width: 34,
                             height: 34,
                             fit: BoxFit.cover,
+                            errorWidget: (_, _, _) => Icon(PhosphorIcons.musicNotes(), color: AppColors.primaryText),
                           ),
                         )
                       : Icon(PhosphorIcons.musicNotes(), color: AppColors.primaryText),
@@ -227,6 +249,7 @@ class _UploadReelScreenState extends ConsumerState<UploadReelScreen> {
                 ),
               ],
             ),
+      ),
     );
   }
 }

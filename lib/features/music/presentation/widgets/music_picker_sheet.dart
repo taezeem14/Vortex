@@ -40,6 +40,7 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
   final AudioPreviewManager _audio = AudioPreviewManager.instance;
   Timer? _debounce;
 
+  int _requestSeq = 0;
   String _selectedCategory = 'for_you';
   List<Song> _songs = [];
   bool _isLoading = true;
@@ -53,6 +54,17 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
     if (widget.initialSelection != null) {
       _trimmingSong = widget.initialSelection!.song;
       _clipStartMs = widget.initialSelection!.clipStartMs;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _trimmingSong == null) return;
+        _audio.playSong(
+          _trimmingSong!,
+          contextId: 'picker_${_trimmingSong!.id}',
+          clipStartMs: _clipStartMs,
+          clipDurationMs: 30000,
+          loopClip: true,
+          loadLyrics: true,
+        );
+      });
     }
     _loadCategory(_selectedCategory);
   }
@@ -62,6 +74,10 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
     _audio.removeListener(_onAudioUpdate);
     _debounce?.cancel();
     _searchController.dispose();
+    final active = _audio.activeContextId ?? '';
+    if (active.startsWith('picker_') || active.startsWith('preview_')) {
+      _audio.stop();
+    }
     super.dispose();
   }
 
@@ -70,12 +86,13 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
   }
 
   Future<void> _loadCategory(String key) async {
+    final seq = ++_requestSeq;
     setState(() {
       _selectedCategory = key;
       _isLoading = true;
     });
     final list = await CatalogService.fetchCategory(key);
-    if (mounted) {
+    if (mounted && seq == _requestSeq) {
       setState(() {
         _songs = list;
         _isLoading = false;
@@ -85,14 +102,16 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
 
   void _onSearchChanged(String query) {
     _debounce?.cancel();
-    if (query.trim().isEmpty) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
       _loadCategory(_selectedCategory);
       return;
     }
+    final seq = ++_requestSeq;
     setState(() => _isLoading = true);
     _debounce = Timer(const Duration(milliseconds: 450), () async {
-      final results = await CatalogService.searchOnline(query.trim());
-      if (mounted) {
+      final results = await CatalogService.searchOnline(trimmed);
+      if (mounted && seq == _requestSeq) {
         setState(() {
           _songs = results;
           _isLoading = false;
@@ -121,12 +140,14 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
     final song = _trimmingSong;
     if (song == null) return;
     String? snippet;
-    final lines = _audio.lyrics.syncedLyrics;
-    if (lines.isNotEmpty) {
-      final startDur = Duration(milliseconds: _clipStartMs);
-      final idx = lines.indexWhere((l) => l.timestamp >= startDur);
-      final line = idx >= 0 ? lines[idx] : lines.first;
-      snippet = line.text;
+    if (_audio.currentSong?.id == song.id) {
+      final lines = _audio.lyrics.syncedLyrics.where((l) => l.text.trim().isNotEmpty).toList();
+      if (lines.isNotEmpty) {
+        final startDur = Duration(milliseconds: _clipStartMs);
+        final idx = lines.indexWhere((l) => l.timestamp >= startDur);
+        final line = idx >= 0 ? lines[idx] : lines.last;
+        snippet = line.text.trim();
+      }
     }
     Navigator.pop(
       context,
@@ -140,7 +161,8 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
   }
 
   String _formatMs(int ms) {
-    final dur = Duration(milliseconds: ms);
+    final safeMs = ms < 0 ? 0 : ms;
+    final dur = Duration(milliseconds: safeMs);
     final m = dur.inMinutes;
     final s = (dur.inSeconds % 60).toString().padLeft(2, '0');
     return '$m:$s';
@@ -148,26 +170,32 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.88,
-      decoration: BoxDecoration(
-        color: AppColors.secondaryBackground,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 38,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.borderDivider,
-              borderRadius: BorderRadius.circular(2),
-            ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.88,
+        decoration: BoxDecoration(
+          color: AppColors.secondaryBackground,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.borderDivider,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_trimmingSong != null) _buildClipTrimmerView(_trimmingSong!) else _buildBrowseView(),
+            ],
           ),
-          const SizedBox(height: 10),
-          if (_trimmingSong != null) _buildClipTrimmerView(_trimmingSong!) else _buildBrowseView(),
-        ],
+        ),
       ),
     );
   }
@@ -240,7 +268,7 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
             ),
           ),
           // Category Chips
-          if (_searchController.text.isEmpty)
+          if (_searchController.text.trim().isEmpty)
             SizedBox(
               height: 36,
               child: ListView.separated(
@@ -298,18 +326,25 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
                             onTap: () => _openClipTrimmer(song),
                             leading: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: CachedNetworkImage(
-                                imageUrl: song.artworkUrl,
-                                width: 52,
-                                height: 52,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, _, _) => Container(
-                                  width: 52,
-                                  height: 52,
-                                  color: AppColors.elevatedSurface,
-                                  child: Icon(Icons.music_note, color: AppColors.mutedText),
-                                ),
-                              ),
+                              child: song.artworkUrl.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: song.artworkUrl,
+                                      width: 52,
+                                      height: 52,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, _, _) => Container(
+                                        width: 52,
+                                        height: 52,
+                                        color: AppColors.elevatedSurface,
+                                        child: Icon(Icons.music_note, color: AppColors.mutedText),
+                                      ),
+                                    )
+                                  : Container(
+                                      width: 52,
+                                      height: 52,
+                                      color: AppColors.elevatedSurface,
+                                      child: Icon(Icons.music_note, color: AppColors.mutedText),
+                                    ),
                             ),
                             title: Text(
                               song.title,
@@ -368,7 +403,7 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
   }
 
   Widget _buildClipTrimmerView(Song song) {
-    final totalMs = song.duration.inMilliseconds > 30000 ? song.duration.inMilliseconds : 180000;
+    final totalMs = song.duration.inMilliseconds > 0 ? song.duration.inMilliseconds : 180000;
     final maxStartMs = (totalMs - 30000).clamp(0, totalMs);
     final ctxId = 'picker_${song.id}';
     final isPlaying = _audio.isPlayingContext(ctxId);
@@ -447,18 +482,25 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: CachedNetworkImage(
-                        imageUrl: song.artworkUrl,
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, _, _) => Container(
-                          width: 44,
-                          height: 44,
-                          color: AppColors.elevatedSurface,
-                          child: const Icon(Icons.music_note, color: Colors.white),
-                        ),
-                      ),
+                      child: song.artworkUrl.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: song.artworkUrl,
+                              width: 44,
+                              height: 44,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, _, _) => Container(
+                                width: 44,
+                                height: 44,
+                                color: AppColors.elevatedSurface,
+                                child: const Icon(Icons.music_note, color: Colors.white),
+                              ),
+                            )
+                          : Container(
+                              width: 44,
+                              height: 44,
+                              color: AppColors.elevatedSurface,
+                              child: const Icon(Icons.music_note, color: Colors.white),
+                            ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -504,15 +546,28 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
                     trackHeight: 4,
                   ),
                   child: Slider(
-                    value: _clipStartMs.toDouble().clamp(0, maxStartMs.toDouble()),
+                    value: _clipStartMs.toDouble().clamp(0, maxStartMs > 0 ? maxStartMs.toDouble() : 1),
                     min: 0,
                     max: maxStartMs > 0 ? maxStartMs.toDouble() : 1,
-                    onChanged: (val) {
-                      setState(() => _clipStartMs = val.round());
-                    },
-                    onChangeEnd: (val) {
-                      _audio.updateClipWindow(val.round(), clipDurationMs: 30000);
-                    },
+                    onChanged: maxStartMs > 0
+                        ? (val) {
+                            setState(() => _clipStartMs = val.round());
+                          }
+                        : null,
+                    onChangeEnd: maxStartMs > 0
+                        ? (val) {
+                            if (_audio.activeContextId != ctxId) {
+                              _audio.playSong(
+                                song,
+                                contextId: ctxId,
+                                clipStartMs: val.round(),
+                                clipDurationMs: 30000,
+                              );
+                            } else {
+                              _audio.updateClipWindow(val.round(), clipDurationMs: 30000);
+                            }
+                          }
+                        : null,
                   ),
                 ),
               ],

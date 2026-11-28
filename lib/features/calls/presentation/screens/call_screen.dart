@@ -38,7 +38,11 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   bool _isMuted = false;
   bool _isVideoOff = false;
   bool _isSpeakerOn = false;
-  
+  bool _hasEnded = false;
+  bool _remoteDescriptionSet = false;
+  final Set<String> _processedCandidateKeys = {};
+  final List<RTCIceCandidate> _pendingCandidates = [];
+
   Offset _pipPosition = const Offset(20, 100);
   StreamSubscription? _callSubscription;
   StreamSubscription? _candidatesSubscription;
@@ -59,10 +63,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     _durationTimer?.cancel();
     _callSubscription?.cancel();
     _candidatesSubscription?.cancel();
+    _localStream?.getTracks().forEach((t) => t.stop());
     _localStream?.dispose();
     _peerConnection?.dispose();
     _localRenderer.dispose();
     _remoteRenderer.dispose();
+    if (!_hasEnded) {
+      _hasEnded = true;
+      _callRepository.endCall(widget.callId).catchError((_) {});
+    }
     super.dispose();
   }
 
@@ -97,6 +106,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     try {
       _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
       _localRenderer.srcObject = _localStream;
+      if (mounted) setState(() {});
 
       _localStream!.getTracks().forEach((track) {
         _peerConnection!.addTrack(track, _localStream!);
@@ -108,7 +118,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     if (_peerConnection == null) return;
 
     _peerConnection!.onTrack = (RTCTrackEvent event) {
-      if (event.streams.isNotEmpty) {
+      if (event.streams.isNotEmpty && mounted) {
         setState(() {
           _remoteRenderer.srcObject = event.streams[0];
         });
@@ -138,7 +148,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     try {
       await _dialPlayer.setUrl('https://actions.google.com/sounds/v1/alarms/phone_alerts_and_rings.ogg');
       await _dialPlayer.setLoopMode(LoopMode.one);
-      await _dialPlayer.play();
+      unawaited(_dialPlayer.play().catchError((_) {}));
     } catch (_) {}
   }
 
@@ -149,38 +159,66 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   }
 
   void _listenToCallDocument() {
-    _callSubscription = _callRepository.getCallDocStream(widget.callId).listen((callDoc) {
-      if (callDoc == null) return;
+    _callSubscription = _callRepository.getCallDocStream(widget.callId).listen(
+      (callDoc) {
+        if (callDoc == null) return;
 
-      if (callDoc.status == 'ended' || callDoc.status == 'rejected') {
-        _stopDialTone();
-        _endCallLocally();
-      }
+        if (callDoc.status == 'ended' || callDoc.status == 'rejected') {
+          _stopDialTone();
+          _endCallLocally();
+          return;
+        }
 
-      if (!widget.isIncoming && callDoc.status == 'accepted' && callDoc.sdpAnswer != null) {
-        _stopDialTone();
-        _processSdpAnswer(callDoc.sdpAnswer!);
-      }
-    });
+        if (!widget.isIncoming &&
+            !_remoteDescriptionSet &&
+            callDoc.status == 'accepted' &&
+            callDoc.sdpAnswer != null) {
+          _stopDialTone();
+          _processSdpAnswer(callDoc.sdpAnswer!);
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _flushPendingCandidates() async {
+    if (_peerConnection == null || !_remoteDescriptionSet) return;
+    final queued = List<RTCIceCandidate>.from(_pendingCandidates);
+    _pendingCandidates.clear();
+    for (final c in queued) {
+      try {
+        await _peerConnection!.addCandidate(c);
+      } catch (_) {}
+    }
   }
 
   void _listenToCandidates() {
-    _candidatesSubscription = _callRepository.getIceCandidatesStream(widget.callId).listen((candidatesList) {
-      final mySide = widget.isIncoming ? 'callee' : 'caller';
-      
-      for (var data in candidatesList) {
-        final senderSide = data['senderName'];
-        if (senderSide != mySide && _peerConnection != null) {
-          final candidateMap = Map<String, dynamic>.from(data['candidate']);
-          final candidate = RTCIceCandidate(
-            candidateMap['candidate'],
-            candidateMap['sdpMid'],
-            candidateMap['sdpMLineIndex'],
-          );
-          _peerConnection!.addCandidate(candidate);
+    _candidatesSubscription = _callRepository.getIceCandidatesStream(widget.callId).listen(
+      (candidatesList) {
+        final mySide = widget.isIncoming ? 'callee' : 'caller';
+
+        for (final data in candidatesList) {
+          final senderSide = data['senderName'];
+          if (senderSide != mySide && _peerConnection != null && data['candidate'] is Map) {
+            final candidateMap = Map<String, dynamic>.from(data['candidate'] as Map);
+            final key = '${candidateMap['candidate']}_${candidateMap['sdpMid']}_${candidateMap['sdpMLineIndex']}';
+            if (!_processedCandidateKeys.add(key)) continue;
+
+            final candidate = RTCIceCandidate(
+              candidateMap['candidate'],
+              candidateMap['sdpMid'],
+              candidateMap['sdpMLineIndex'],
+            );
+            if (_remoteDescriptionSet) {
+              _peerConnection!.addCandidate(candidate).catchError((_) {});
+            } else {
+              _pendingCandidates.add(candidate);
+            }
+          }
         }
-      }
-    });
+      },
+      onError: (_) {},
+    );
   }
 
   Future<void> _handleOutgoingCallNegotiation() async {
@@ -190,35 +228,67 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   }
 
   Future<void> _handleIncomingCallNegotiation() async {
-    final callDoc = await _callRepository.getCallDocStream(widget.callId).first;
-    if (callDoc != null && callDoc.sdpOffer != null) {
+    try {
+      final callDoc = await _callRepository
+          .getCallDocStream(widget.callId)
+          .firstWhere(
+            (doc) =>
+                doc == null ||
+                doc.sdpOffer != null ||
+                doc.status == 'ended' ||
+                doc.status == 'rejected',
+          )
+          .timeout(const Duration(seconds: 20));
+      if (callDoc == null ||
+          callDoc.sdpOffer == null ||
+          callDoc.status == 'ended' ||
+          callDoc.status == 'rejected') {
+        return;
+      }
+
       final offerDescription = RTCSessionDescription(
         callDoc.sdpOffer!['sdp'],
         callDoc.sdpOffer!['type'],
       );
 
       await _peerConnection!.setRemoteDescription(offerDescription);
+      _remoteDescriptionSet = true;
+      await _flushPendingCandidates();
 
       final answer = await _peerConnection!.createAnswer();
       await _peerConnection!.setLocalDescription(answer);
 
       await _callRepository.acceptCall(widget.callId, answer.toMap());
       _startDurationTimer();
+    } catch (e) {
+      debugPrint('Incoming call negotiation failed: $e');
     }
   }
 
   Future<void> _processSdpAnswer(Map<String, dynamic> sdpAnswer) async {
-    final answerDescription = RTCSessionDescription(
-      sdpAnswer['sdp'],
-      sdpAnswer['type'],
-    );
-    await _peerConnection!.setRemoteDescription(answerDescription);
-    _startDurationTimer();
+    if (_remoteDescriptionSet || _peerConnection == null) return;
+    _remoteDescriptionSet = true;
+    try {
+      final answerDescription = RTCSessionDescription(
+        sdpAnswer['sdp'],
+        sdpAnswer['type'],
+      );
+      await _peerConnection!.setRemoteDescription(answerDescription);
+      await _flushPendingCandidates();
+      _startDurationTimer();
+    } catch (e) {
+      _remoteDescriptionSet = false;
+      debugPrint('Failed processing SDP answer: $e');
+    }
   }
 
   void _startDurationTimer() {
     _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       setState(() {
         _callDuration++;
       });
@@ -230,12 +300,20 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   }
 
   void _endCallLocally() {
+    if (_hasEnded) return;
+    _hasEnded = true;
     _durationTimer?.cancel();
+    _callSubscription?.cancel();
+    _candidatesSubscription?.cancel();
     _localStream?.getTracks().forEach((track) => track.stop());
-    context.pop();
+    if (mounted && context.canPop()) {
+      context.pop();
+    }
   }
 
   Future<void> _onEndCallTap() async {
+    _stopDialTone();
+    _callSubscription?.cancel();
     if (!widget.isIncoming && _callDuration == 0) {
       try {
         final callDoc = await _callRepository.getCallDocStream(widget.callId).first;
@@ -255,7 +333,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         }
       } catch (_) {}
     }
-    await _callRepository.endCall(widget.callId);
+    try {
+      await _callRepository.endCall(widget.callId);
+    } catch (_) {}
     _endCallLocally();
   }
 

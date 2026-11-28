@@ -46,6 +46,7 @@ class MessageBubble extends ConsumerWidget {
   });
 
   void _showContextMenu(BuildContext context, WidgetRef ref) {
+    if (message.isDeleted || message.status == 'sending') return;
     final currentUser = ref.read(currentUserDocProvider).value;
     final isOwnerOrAdmin = currentUser != null &&
         (currentUser.username.toLowerCase() == 'taezeem' || currentUser.isAdmin);
@@ -105,18 +106,19 @@ class MessageBubble extends ConsumerWidget {
                     Navigator.pop(context);
                   },
                 ),
-              ListTile(
-                leading: Icon(PhosphorIcons.pushPin(), color: AppColors.primaryText),
-                title: Text(message.isPinned ? 'Unpin' : 'Pin', style: AppTextStyles.baseRegular),
-                onTap: () {
-                  Navigator.pop(context);
-                  if (message.isPinned) {
-                    onUnpin?.call();
-                  } else {
-                    onPin?.call();
-                  }
-                },
-              ),
+              if ((message.isPinned && onUnpin != null) || (!message.isPinned && onPin != null))
+                ListTile(
+                  leading: Icon(PhosphorIcons.pushPin(), color: AppColors.primaryText),
+                  title: Text(message.isPinned ? 'Unpin' : 'Pin', style: AppTextStyles.baseRegular),
+                  onTap: () {
+                    Navigator.pop(context);
+                    if (message.isPinned) {
+                      onUnpin?.call();
+                    } else {
+                      onPin?.call();
+                    }
+                  },
+                ),
               if ((isMe || isOwnerOrAdmin) && onEdit != null && !message.isDeleted && message.mediaType == null)
                 ListTile(
                   leading: Icon(PhosphorIcons.pencilSimple(), color: AppColors.primaryText),
@@ -242,10 +244,13 @@ class MessageBubble extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final textColor = isMe ? Colors.white : AppColors.primaryText;
+    final canInteract = !message.isDeleted && message.status != 'sending';
 
     return Dismissible(
       key: Key('msg-${message.messageId}'),
-      direction: DismissDirection.endToStart,
+      direction: (canInteract && onSwipeToReply != null)
+          ? DismissDirection.endToStart
+          : DismissDirection.none,
       confirmDismiss: (_) async {
         onSwipeToReply?.call();
         return false;
@@ -256,11 +261,13 @@ class MessageBubble extends ConsumerWidget {
         child: Icon(PhosphorIcons.arrowBendUpLeft(), color: AppColors.mutedText, size: 22),
       ),
       child: GestureDetector(
-        onLongPress: () => _showContextMenu(context, ref),
-        onDoubleTap: () {
-          HapticFeedback.lightImpact();
-          onReactionSelected?.call('❤️');
-        },
+        onLongPress: canInteract ? () => _showContextMenu(context, ref) : null,
+        onDoubleTap: canInteract
+            ? () {
+                HapticFeedback.lightImpact();
+                onReactionSelected?.call('❤️');
+              }
+            : null,
         child: Align(
           alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
           child: Column(
@@ -406,63 +413,111 @@ class AudioPlayerWidget extends StatefulWidget {
 }
 
 class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
-  final AudioPlayer _audioPlayer = AudioPlayer();
+  AudioPlayer? _audioPlayer;
+  StreamSubscription<Duration?>? _durSub;
+  StreamSubscription<Duration>? _posSub;
+  StreamSubscription<PlayerState>? _stateSub;
+
   bool _isPlaying = false;
+  bool _isLoading = false;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
   bool _isInitialized = false;
   double _playbackSpeed = 1.0;
 
-  @override
-  void initState() {
-    super.initState();
-    _initPlayer();
+  Future<bool> _ensureInitialized() async {
+    if (_isInitialized && _audioPlayer != null) return true;
+    if (_isLoading) return false;
+    setState(() => _isLoading = true);
+    try {
+      final player = AudioPlayer();
+      _audioPlayer = player;
+      await player.setUrl(widget.mediaURL);
+      await player.setSpeed(_playbackSpeed);
+
+      _durSub = player.durationStream.listen((d) {
+        if (mounted && d != null) setState(() => _duration = d);
+      }, onError: (_) {});
+
+      _posSub = player.positionStream.listen((p) {
+        if (mounted) setState(() => _position = p);
+      }, onError: (_) {});
+
+      _stateSub = player.playerStateStream.listen((state) {
+        if (!mounted) return;
+        if (state.processingState == ProcessingState.completed) {
+          setState(() {
+            _isPlaying = false;
+            _position = Duration.zero;
+          });
+          player.seek(Duration.zero).catchError((_) {});
+          player.pause().catchError((_) {});
+        } else if (state.playing != _isPlaying) {
+          setState(() => _isPlaying = state.playing);
+        }
+      }, onError: (_) {});
+
+      _isInitialized = true;
+      if (mounted) setState(() => _isLoading = false);
+      return true;
+    } catch (_) {
+      await _disposePlayer();
+      if (mounted) setState(() => _isLoading = false);
+      return false;
+    }
   }
 
-  Future<void> _initPlayer() async {
-    try {
-      await _audioPlayer.setUrl(widget.mediaURL);
-      _audioPlayer.durationStream.listen((d) {
-        if (mounted && d != null) setState(() => _duration = d);
-      });
-      _audioPlayer.positionStream.listen((p) {
-        if (mounted) setState(() => _position = p);
-      });
-      _audioPlayer.playerStateStream.listen((state) {
-        if (mounted) {
-          setState(() {
-            _isPlaying = state.playing;
-            if (state.processingState == ProcessingState.completed) {
-              _isPlaying = false;
-              _audioPlayer.seek(Duration.zero);
-              _audioPlayer.pause();
-            }
-          });
-        }
-      });
-      _isInitialized = true;
-    } catch (_) {}
+  Future<void> _disposePlayer() async {
+    await _durSub?.cancel();
+    await _posSub?.cancel();
+    await _stateSub?.cancel();
+    _durSub = null;
+    _posSub = null;
+    _stateSub = null;
+    await _audioPlayer?.dispose();
+    _audioPlayer = null;
+    _isInitialized = false;
+  }
+
+  @override
+  void didUpdateWidget(covariant AudioPlayerWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mediaURL != widget.mediaURL) {
+      _disposePlayer();
+      _isPlaying = false;
+      _position = Duration.zero;
+      _duration = Duration.zero;
+    }
   }
 
   @override
   void dispose() {
-    _audioPlayer.dispose();
+    _durSub?.cancel();
+    _posSub?.cancel();
+    _stateSub?.cancel();
+    _audioPlayer?.dispose();
     super.dispose();
   }
 
   void _toggleSpeed() async {
     final next = _playbackSpeed == 1.0 ? 1.5 : (_playbackSpeed == 1.5 ? 2.0 : 1.0);
     setState(() => _playbackSpeed = next);
-    if (_isInitialized) await _audioPlayer.setSpeed(next);
+    if (_isInitialized && _audioPlayer != null) {
+      await _audioPlayer!.setSpeed(next).catchError((_) {});
+    }
   }
 
   void _togglePlay() async {
-    if (!_isInitialized) return;
+    if (_isLoading) return;
     if (_isPlaying) {
-      await _audioPlayer.pause();
-    } else {
-      await _audioPlayer.play();
+      await _audioPlayer?.pause();
+      if (mounted) setState(() => _isPlaying = false);
+      return;
     }
+    final ready = await _ensureInitialized();
+    if (!ready || !mounted || _audioPlayer == null) return;
+    setState(() => _isPlaying = true);
+    unawaited(_audioPlayer!.play().catchError((_) {}));
   }
 
   String _fmt(Duration d) =>
@@ -483,7 +538,13 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
           child: CircleAvatar(
             radius: 17,
             backgroundColor: fg.withValues(alpha: 0.2),
-            child: Icon(_isPlaying ? Icons.pause : Icons.play_arrow, color: fg, size: 20),
+            child: _isLoading
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                  )
+                : Icon(_isPlaying ? Icons.pause : Icons.play_arrow, color: fg, size: 20),
           ),
         ),
         const SizedBox(width: 8),
@@ -505,8 +566,8 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                 child: Slider(
                   value: ratio,
                   onChanged: (v) {
-                    if (_isInitialized) {
-                      _audioPlayer.seek(Duration(milliseconds: (v * _duration.inMilliseconds).round()));
+                    if (_isInitialized && _audioPlayer != null) {
+                      _audioPlayer!.seek(Duration(milliseconds: (v * _duration.inMilliseconds).round()));
                     }
                   },
                 ),

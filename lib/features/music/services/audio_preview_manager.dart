@@ -14,6 +14,9 @@ class AudioPreviewManager extends ChangeNotifier {
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<PlayerState>? _stateSub;
 
+  int _requestId = 0;
+  bool _isLoopSeeking = false;
+
   Song? _currentSong;
   String? _activeContextId;
   bool _isLoading = false;
@@ -29,33 +32,64 @@ class AudioPreviewManager extends ChangeNotifier {
   final ValueNotifier<int> activeLyricIndexNotifier = ValueNotifier(-1);
 
   AudioPreviewManager._() {
-    _posSub = _player.positionStream.listen((pos) {
-      positionNotifier.value = pos;
-      if (_loopClip && _clipDurationMs > 0) {
-        final clipEnd = Duration(milliseconds: _clipStartMs + _clipDurationMs);
-        if (pos >= clipEnd) {
-          _player.seek(Duration(milliseconds: _clipStartMs));
+    _posSub = _player.positionStream.listen(
+      (pos) {
+        positionNotifier.value = pos;
+        if (_loopClip && _clipDurationMs > 0 && _isPlaying && !_isLoopSeeking) {
+          final clipEnd = Duration(milliseconds: _clipStartMs + _clipDurationMs);
+          if (pos >= clipEnd) {
+            _loopSeekToStart();
+          }
         }
-      }
-      if (_lyrics.hasSynced && _lyrics.syncedLyrics.isNotEmpty) {
-        final idx = LyricsService.activeLineIndex(_lyrics.syncedLyrics, pos);
-        if (idx != activeLyricIndexNotifier.value) {
-          activeLyricIndexNotifier.value = idx;
+        if (_lyrics.hasSynced && _lyrics.syncedLyrics.isNotEmpty) {
+          final idx = LyricsService.activeLineIndex(_lyrics.syncedLyrics, pos);
+          if (idx != activeLyricIndexNotifier.value) {
+            activeLyricIndexNotifier.value = idx;
+          }
         }
-      }
-    });
+      },
+      onError: (_) {},
+    );
 
-    _stateSub = _player.playerStateStream.listen((state) {
-      final playing = state.playing && state.processingState != ProcessingState.completed;
-      if (playing != _isPlaying) {
-        _isPlaying = playing;
-        notifyListeners();
+    _stateSub = _player.playerStateStream.listen(
+      (state) {
+        final playing = state.playing && state.processingState != ProcessingState.completed;
+        if (playing != _isPlaying) {
+          _isPlaying = playing;
+          notifyListeners();
+        }
+        if (state.processingState == ProcessingState.completed && _loopClip && !_isLoopSeeking) {
+          _loopSeekToStart(andPlay: true);
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  Duration _clampedStartPosition() {
+    final actualDur = _player.duration;
+    if (actualDur != null && actualDur.inMilliseconds > 0) {
+      if (_clipStartMs >= actualDur.inMilliseconds - 500) {
+        return Duration.zero;
       }
-      if (state.processingState == ProcessingState.completed && _loopClip) {
-        _player.seek(Duration(milliseconds: _clipStartMs));
-        _player.play();
+    }
+    return Duration(milliseconds: _clipStartMs.clamp(0, 1 << 30));
+  }
+
+  Future<void> _loopSeekToStart({bool andPlay = false}) async {
+    if (_isLoopSeeking) return;
+    _isLoopSeeking = true;
+    try {
+      final target = _clampedStartPosition();
+      await _player.seek(target);
+      positionNotifier.value = target;
+      if (andPlay) {
+        unawaited(_player.play().catchError((_) {}));
       }
-    });
+    } catch (_) {
+    } finally {
+      _isLoopSeeking = false;
+    }
   }
 
   Song? get currentSong => _currentSong;
@@ -80,8 +114,12 @@ class AudioPreviewManager extends ChangeNotifier {
     bool loopClip = true,
     bool loadLyrics = true,
   }) async {
-    // Toggle pause if tapping same active track
-    if (_activeContextId == contextId && _currentSong?.id == song.id && !_isLoading) {
+    // Toggle pause/resume if tapping the exact same loaded track without errors.
+    if (_activeContextId == contextId &&
+        _currentSong?.id == song.id &&
+        !_isLoading &&
+        _error == null &&
+        _player.processingState != ProcessingState.idle) {
       if (_isPlaying) {
         await pause();
         return;
@@ -91,26 +129,30 @@ class AudioPreviewManager extends ChangeNotifier {
       }
     }
 
+    final reqId = ++_requestId;
     _activeContextId = contextId;
     _currentSong = song;
-    _clipStartMs = clipStartMs;
-    _clipDurationMs = clipDurationMs;
+    _clipStartMs = clipStartMs < 0 ? 0 : clipStartMs;
+    _clipDurationMs = clipDurationMs < 0 ? 0 : clipDurationMs;
     _loopClip = loopClip;
     _isLoading = true;
+    _isPlaying = false;
     _error = null;
     _lyrics = LyricsResult.empty;
     activeLyricIndexNotifier.value = -1;
-    positionNotifier.value = Duration(milliseconds: clipStartMs);
+    positionNotifier.value = Duration(milliseconds: _clipStartMs);
     notifyListeners();
 
     if (loadLyrics) {
-      unawaited(_loadLyricsFor(song));
+      unawaited(_loadLyricsFor(song, reqId));
     }
 
     try {
-      await _player.stop();
+      await _player.stop().catchError((_) {});
+      if (reqId != _requestId) return;
+
       final candidates = await StreamResolverService.resolvePlayableStreamCandidates(song);
-      if (_activeContextId != contextId) return; // Superseded by another play call
+      if (reqId != _requestId) return;
 
       if (candidates.isEmpty) {
         _error = 'Audio stream unavailable';
@@ -121,35 +163,54 @@ class AudioPreviewManager extends ChangeNotifier {
 
       bool started = false;
       for (final url in candidates) {
-        if (_activeContextId != contextId) return;
+        if (reqId != _requestId) return;
         try {
-          await _player.setUrl(url).timeout(const Duration(seconds: 8));
-          if (clipStartMs > 0) {
-            await _player.seek(Duration(milliseconds: clipStartMs));
+          await _player.setUrl(url).timeout(const Duration(seconds: 9));
+          if (reqId != _requestId) return;
+
+          final startPos = _clampedStartPosition();
+          if (startPos > Duration.zero) {
+            await _player.seek(startPos);
+            if (reqId != _requestId) return;
+            positionNotifier.value = startPos;
           }
-          await _player.play();
+
+          // IMPORTANT: In just_audio, _player.play() resolves only when playback
+          // stops/pauses/completes — NEVER await it here or _isLoading stays true!
+          _isLoading = false;
+          _isPlaying = true;
+          notifyListeners();
+          unawaited(_player.play().catchError((e) {
+            debugPrint('[AudioPreviewManager] Play error: $e');
+          }));
           started = true;
           break;
         } catch (e) {
           debugPrint('[AudioPreviewManager] Candidate failed: $e');
+          await _player.stop().catchError((_) {});
           continue;
         }
       }
 
-      if (!started) {
-        _error = 'Could not stream audio';
+      if (!started && reqId == _requestId) {
+        final cacheKey = song.id.isNotEmpty ? song.id : '${song.title}_${song.artist}';
+        StreamResolverService.invalidateCache(cacheKey);
+        _error = 'Could not stream audio. Tap play to retry.';
+        _isLoading = false;
+        _isPlaying = false;
+        notifyListeners();
       }
     } catch (e) {
-      _error = 'Playback error: $e';
-    } finally {
-      if (_activeContextId == contextId) {
+      if (reqId == _requestId) {
+        _error = 'Playback error. Tap play to retry.';
         _isLoading = false;
+        _isPlaying = false;
         notifyListeners();
       }
     }
   }
 
-  Future<void> _loadLyricsFor(Song song) async {
+  Future<void> _loadLyricsFor(Song song, int reqId) async {
     _isLoadingLyrics = true;
     notifyListeners();
     try {
@@ -158,14 +219,14 @@ class AudioPreviewManager extends ChangeNotifier {
         song.artist,
         trackDuration: song.duration,
       );
-      if (_currentSong?.id == song.id) {
+      if (reqId == _requestId && _currentSong?.id == song.id) {
         _lyrics = res;
         final idx = LyricsService.activeLineIndex(res.syncedLyrics, positionNotifier.value);
         activeLyricIndexNotifier.value = idx;
       }
     } catch (_) {
     } finally {
-      if (_currentSong?.id == song.id) {
+      if (reqId == _requestId && _currentSong?.id == song.id) {
         _isLoadingLyrics = false;
         notifyListeners();
       }
@@ -183,9 +244,9 @@ class AudioPreviewManager extends ChangeNotifier {
   }
 
   void updateClipWindow(int clipStartMs, {int clipDurationMs = 30000}) {
-    _clipStartMs = clipStartMs;
-    _clipDurationMs = clipDurationMs;
-    seek(Duration(milliseconds: clipStartMs));
+    _clipStartMs = clipStartMs < 0 ? 0 : clipStartMs;
+    _clipDurationMs = clipDurationMs < 0 ? 0 : clipDurationMs;
+    seek(_clampedStartPosition());
     notifyListeners();
   }
 
@@ -199,19 +260,31 @@ class AudioPreviewManager extends ChangeNotifier {
 
   Future<void> resume() async {
     try {
-      await _player.play();
+      if (_player.processingState == ProcessingState.completed) {
+        final start = _clampedStartPosition();
+        await _player.seek(start);
+        positionNotifier.value = start;
+      }
       _isPlaying = true;
       notifyListeners();
+      unawaited(_player.play().catchError((_) {}));
     } catch (_) {}
   }
 
   Future<void> stop() async {
+    _requestId++;
     try {
       await _player.stop();
     } catch (_) {}
     _isPlaying = false;
     _isLoading = false;
+    _isLoadingLyrics = false;
     _activeContextId = null;
+    _currentSong = null;
+    _error = null;
+    _lyrics = LyricsResult.empty;
+    activeLyricIndexNotifier.value = -1;
+    positionNotifier.value = Duration.zero;
     notifyListeners();
   }
 

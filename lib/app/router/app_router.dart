@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,13 +32,25 @@ final _reelsNavigatorKey = GlobalKey<NavigatorState>();
 final _chatsNavigatorKey = GlobalKey<NavigatorState>();
 final _profileNavigatorKey = GlobalKey<NavigatorState>();
 
-final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateProvider);
+class _AuthRefreshNotifier extends ChangeNotifier {
+  void trigger() => notifyListeners();
+}
 
-  return GoRouter(
+final routerProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _AuthRefreshNotifier();
+  ref.listen(authStateProvider, (previous, next) {
+    refreshNotifier.trigger();
+  });
+
+  final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/splash',
+    refreshListenable: refreshNotifier,
     routes: [
+      GoRoute(
+        path: '/',
+        redirect: (_, _) => '/splash',
+      ),
       GoRoute(
         path: '/splash',
         parentNavigatorKey: _rootNavigatorKey,
@@ -177,7 +188,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/reels',
-                builder: (context, state) => const ReelsFeedScreen(),
+                builder: (context, state) {
+                  final initialReelId = state.uri.queryParameters['reelId'];
+                  return ReelsFeedScreen(initialReelId: initialReelId);
+                },
               ),
             ],
           ),
@@ -203,41 +217,35 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
     redirect: (context, state) {
-      if (authState.isLoading) return null;
+      final authState = ref.read(authStateProvider);
+      final loc = state.matchedLocation;
+
+      if (authState.isLoading) {
+        return loc == '/splash' ? null : '/splash';
+      }
 
       final user = authState.value;
-      final isLoggingIn = state.matchedLocation == '/login';
-      final isSplash = state.matchedLocation == '/splash';
+      final isLoggingIn = loc == '/login';
+      final isSplash = loc == '/splash';
 
       if (user == null) {
         if (!isLoggingIn && !isSplash) {
           return '/login';
         }
       } else {
-        if (isLoggingIn || isSplash || state.matchedLocation == '/') {
+        if (isLoggingIn || isSplash || loc == '/') {
           return '/feed';
         }
       }
 
       return null;
     },
-    refreshListenable: _GoRouterRefreshStream(
-      ref.watch(authRepositoryProvider).authStateChanges,
-    ),
   );
+
+  ref.onDispose(() {
+    router.dispose();
+    refreshNotifier.dispose();
+  });
+
+  return router;
 });
-
-class _GoRouterRefreshStream extends ChangeNotifier {
-  late final StreamSubscription<dynamic> _subscription;
-
-  _GoRouterRefreshStream(Stream<dynamic> stream) {
-    notifyListeners();
-    _subscription = stream.asBroadcastStream().listen((dynamic _) => notifyListeners());
-  }
-
-  @override
-  void dispose() {
-    _subscription.cancel();
-    super.dispose();
-  }
-}

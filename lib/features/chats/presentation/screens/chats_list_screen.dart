@@ -34,15 +34,17 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
     super.dispose();
   }
 
-  void _showNewMessageSheet(BuildContext context) {
+  void _showNewMessageSheet(BuildContext outerContext) {
+    final router = GoRouter.of(outerContext);
+    final chatRepo = ref.read(chatRepositoryProvider);
     showModalBottomSheet(
-      context: context,
+      context: outerContext,
       isScrollControlled: true,
       backgroundColor: AppColors.secondaryBackground,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (sheetCtx) {
         return DraggableScrollableSheet(
           initialChildSize: 0.72,
           maxChildSize: 0.92,
@@ -50,10 +52,10 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
           expand: false,
           builder: (_, scrollCtrl) {
             return Consumer(
-              builder: (context, ref, _) {
-                final currentUser = ref.read(authStateProvider).value;
-                final currentUserDoc = ref.watch(currentUserDocProvider).value;
-                final usersAsync = ref.watch(allUsersProvider);
+              builder: (_, innerRef, _) {
+                final currentUser = innerRef.read(authStateProvider).value;
+                final currentUserDoc = innerRef.watch(currentUserDocProvider).value;
+                final usersAsync = innerRef.watch(allUsersProvider);
 
                 return Column(
                   children: [
@@ -81,8 +83,8 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                       subtitle: Text('Message multiple people at once', style: AppTextStyles.xsRegular),
                       trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.mutedText),
                       onTap: () {
-                        Navigator.pop(context);
-                        context.push('/create-group');
+                        Navigator.pop(sheetCtx);
+                        router.push('/create-group');
                       },
                     ),
                     Divider(color: AppColors.borderDivider, height: 0.5),
@@ -108,7 +110,7 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                           return ListView.builder(
                             controller: scrollCtrl,
                             itemCount: filtered.length,
-                            itemBuilder: (context, index) {
+                            itemBuilder: (_, index) {
                               final user = filtered[index];
                               return ListTile(
                                 leading: AppAvatar(
@@ -135,13 +137,22 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                                 ),
                                 subtitle: Text('@${user.username}', style: AppTextStyles.xsRegular),
                                 onTap: () async {
-                                  Navigator.pop(context);
+                                  Navigator.pop(sheetCtx);
                                   if (currentUser == null) return;
-                                  final chat = await ref
-                                      .read(chatRepositoryProvider)
-                                      .createDirectChat(currentUser.uid, user.uid);
-                                  if (context.mounted) {
-                                    context.push('/chat/${chat.chatId}');
+                                  try {
+                                    final chat = await chatRepo.createDirectChat(currentUser.uid, user.uid);
+                                    if (mounted) {
+                                      router.push('/chat/${chat.chatId}');
+                                    }
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Could not open chat: $e'),
+                                          backgroundColor: AppColors.destructive,
+                                        ),
+                                      );
+                                    }
                                   }
                                 },
                               );

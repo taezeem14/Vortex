@@ -53,18 +53,27 @@ class PipedService {
         }
 
         final decoded = jsonDecode(resp.body);
-        if (decoded is! Map) continue;
+        if (decoded is! Map) {
+          _markInstanceFailure(instance);
+          continue;
+        }
         final data = Map<String, dynamic>.from(decoded);
         final audioStreams = data['audioStreams'] as List? ?? [];
         final proxyUrl = data['proxyUrl'] as String?;
 
-        if (audioStreams.isEmpty) continue;
+        if (audioStreams.isEmpty) {
+          _markInstanceFailure(instance);
+          continue;
+        }
 
         final sorted = audioStreams
             .whereType<Map>()
             .map((s) => Map<String, dynamic>.from(s))
             .toList();
-        if (sorted.isEmpty) continue;
+        if (sorted.isEmpty) {
+          _markInstanceFailure(instance);
+          continue;
+        }
 
         sorted.sort((a, b) {
           final bitrateA = (a['bitrate'] as num?) ?? 0;
@@ -81,20 +90,22 @@ class PipedService {
         String streamUrl = best['url'] as String? ?? '';
         if (streamUrl.isEmpty) continue;
 
-        if (streamUrl.contains('googlevideo.com')) {
-          final proxyTarget = (proxyUrl != null && proxyUrl.isNotEmpty) ? proxyUrl : instance;
+        if (streamUrl.contains('googlevideo.com') && proxyUrl != null && proxyUrl.isNotEmpty) {
           final parsed = Uri.parse(streamUrl);
-          final proxyBase = Uri.parse(proxyTarget);
+          final proxyBase = Uri.parse(proxyUrl);
           final basePath = proxyBase.path.endsWith('/')
               ? proxyBase.path.substring(0, proxyBase.path.length - 1)
               : proxyBase.path;
+
+          final mergedParams = Map<String, String>.from(parsed.queryParameters);
+          mergedParams['host'] = parsed.host;
 
           streamUrl = Uri(
             scheme: proxyBase.scheme,
             host: proxyBase.host,
             port: proxyBase.hasPort ? proxyBase.port : null,
             path: '$basePath${parsed.path}',
-            query: parsed.query,
+            queryParameters: mergedParams,
           ).toString();
         }
 
@@ -120,7 +131,7 @@ class PipedService {
 
     for (final host in invidiousHosts) {
       try {
-        final streamUrl = '$host/latest_version?id=$videoId&itag=140';
+        final streamUrl = '$host/latest_version?id=$videoId&itag=140&local=true';
         final check = await http.head(Uri.parse(streamUrl), headers: {
           'User-Agent': 'Vortex-Sine/1.0 (Android ExoPlayer)',
         }).timeout(const Duration(seconds: 4));
@@ -134,17 +145,23 @@ class PipedService {
   }
 
   static Future<List<Map<String, dynamic>>> search(String query) async {
-    for (final instance in _instances) {
+    for (final instance in _healthyInstances) {
       try {
         final url = Uri.parse('$instance/search?q=${Uri.encodeComponent(query)}&filter=music_songs');
         final resp = await http.get(url, headers: {
           'Accept': 'application/json',
         }).timeout(const Duration(seconds: 6));
 
-        if (resp.statusCode != 200) continue;
+        if (resp.statusCode != 200) {
+          _markInstanceFailure(instance);
+          continue;
+        }
 
         final decoded = jsonDecode(resp.body);
-        if (decoded is! Map) continue;
+        if (decoded is! Map) {
+          _markInstanceFailure(instance);
+          continue;
+        }
         final data = Map<String, dynamic>.from(decoded);
         final items = data['items'] as List? ?? [];
         return items
@@ -154,6 +171,7 @@ class PipedService {
             .take(15)
             .toList();
       } catch (_) {
+        _markInstanceFailure(instance);
         continue;
       }
     }

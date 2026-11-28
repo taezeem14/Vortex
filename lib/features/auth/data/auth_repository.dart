@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../../../core/constants/firestore_collections.dart';
 import '../../profile/models/user_model.dart';
@@ -9,13 +10,20 @@ class AuthRepository {
   final FirebaseFirestore _firestore;
   final GoogleSignIn _googleSignIn;
 
+  static const String _googleWebClientId =
+      '691226315511-3dmo6mdmvngr6k2fv76vn1r8us1pnq8f.apps.googleusercontent.com';
+
   AuthRepository({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
     GoogleSignIn? googleSignIn,
   })  : _auth = auth ?? FirebaseAuth.instance,
         _firestore = firestore ?? FirebaseFirestore.instance,
-        _googleSignIn = googleSignIn ?? GoogleSignIn();
+        _googleSignIn = googleSignIn ??
+            GoogleSignIn(
+              scopes: ['email', 'profile'],
+              serverClientId: _googleWebClientId,
+            );
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
@@ -43,18 +51,25 @@ class AuthRepository {
 
   Future<UserCredential?> signInWithGoogle() async {
     try {
-      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) return null;
+      UserCredential userCredential;
+      if (kIsWeb) {
+        final provider = GoogleAuthProvider()
+          ..addScope('email')
+          ..addScope('profile');
+        userCredential = await _auth.signInWithPopup(provider);
+      } else {
+        final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
+        if (googleUser == null) return null;
 
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
-      final OAuthCredential credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
+        final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+        final OAuthCredential credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        userCredential = await _auth.signInWithCredential(credential);
+      }
 
-      final UserCredential userCredential = await _auth.signInWithCredential(credential);
       final User? user = userCredential.user;
-
       if (user != null) {
         await _createOrUpdateUserDoc(user);
       }
@@ -177,18 +192,22 @@ class AuthRepository {
   Future<void> updateOnlineStatus(bool isOnline) async {
     final user = currentUser;
     if (user == null) return;
-    await _firestore.collection(FirestoreCollections.users).doc(user.uid).update({
-      'isOnline': isOnline,
-      'lastSeen': FieldValue.serverTimestamp(),
-    });
+    try {
+      await _firestore.collection(FirestoreCollections.users).doc(user.uid).set({
+        'isOnline': isOnline,
+        'lastSeen': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   Future<void> updateFcmToken(String? token) async {
     final user = currentUser;
     if (user == null) return;
-    await _firestore.collection(FirestoreCollections.users).doc(user.uid).update({
-      'fcmToken': token,
-    });
+    try {
+      await _firestore.collection(FirestoreCollections.users).doc(user.uid).set({
+        'fcmToken': token,
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   Future<void> signOut() async {

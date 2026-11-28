@@ -5,6 +5,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../core/extensions/datetime_extensions.dart';
+import '../../../../core/utils/image_utils.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../../../core/widgets/verified_badge.dart';
 import '../../../auth/providers/auth_providers.dart';
@@ -28,8 +29,6 @@ class ChatListTile extends ConsumerWidget {
     if (currentAuthState == null) return const SizedBox.shrink();
 
     final currentUid = currentAuthState.uid;
-    final currentUserDoc = ref.watch(currentUserDocProvider).value;
-    final following = currentUserDoc?.following ?? [];
 
     if (chat.type == 'direct') {
       final recipientUid = chat.participants.firstWhere(
@@ -46,14 +45,6 @@ class ChatListTile extends ConsumerWidget {
       return recipientAsync.when(
         data: (user) {
           if (user == null) return const SizedBox.shrink();
-
-          final isFollowed = following.contains(user.uid);
-          final isOwner = user.username.toLowerCase() == 'taezeem';
-          final isBot = user.username.toLowerCase() == 'memebot';
-          final isSelf = user.uid == currentUid;
-          if (!isSelf && !isFollowed && !isOwner && !isBot) {
-            return const SizedBox.shrink();
-          }
 
           final unread = chat.unreadCount[currentUid] ?? 0;
           final lastMsgTime = chat.lastMessage?.timestamp;
@@ -170,8 +161,13 @@ class ChatListTile extends ConsumerWidget {
                   CircleAvatar(
                     radius: 28,
                     backgroundColor: AppColors.elevatedSurface,
-                    backgroundImage: group.photoURL != null ? NetworkImage(group.photoURL!) : null,
-                    child: group.photoURL == null
+                    backgroundImage: (group.photoURL != null && group.photoURL!.isNotEmpty)
+                        ? ImageUtils.getUniversalImageProvider(group.photoURL!)
+                        : null,
+                    onBackgroundImageError: (group.photoURL != null && group.photoURL!.isNotEmpty)
+                        ? (_, _) {}
+                        : null,
+                    child: (group.photoURL == null || group.photoURL!.isEmpty)
                         ? Icon(PhosphorIcons.users(PhosphorIconsStyle.fill), color: AppColors.primaryText, size: 24)
                         : null,
                   ),

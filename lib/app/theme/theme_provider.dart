@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
+import 'app_colors.dart';
 
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(() {
   return ThemeModeNotifier();
@@ -9,22 +10,26 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(() {
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() {
+    bool isDark = true;
     try {
-      final box = Hive.box('settings');
-      final isDark = box.get('isDark', defaultValue: true);
-      return isDark ? ThemeMode.dark : ThemeMode.light;
+      if (Hive.isBoxOpen('settings')) {
+        isDark = Hive.box('settings').get('isDark', defaultValue: true) == true;
+      }
     } catch (_) {
-      return ThemeMode.dark;
+      isDark = true;
     }
+    AppColors.setDarkMode(isDark);
+    return isDark ? ThemeMode.dark : ThemeMode.light;
   }
 
   void toggleTheme() {
-    final isDark = state == ThemeMode.dark;
-    final next = isDark ? ThemeMode.light : ThemeMode.dark;
+    final nextIsDark = state != ThemeMode.dark;
+    AppColors.setDarkMode(nextIsDark);
     try {
-      final box = Hive.box('settings');
-      box.put('isDark', !isDark);
+      if (Hive.isBoxOpen('settings')) {
+        Hive.box('settings').put('isDark', nextIsDark);
+      }
     } catch (_) {}
-    state = next;
+    state = nextIsDark ? ThemeMode.dark : ThemeMode.light;
   }
 }

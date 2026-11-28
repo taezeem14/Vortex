@@ -3,7 +3,7 @@ class Validators {
     if (value == null || value.trim().isEmpty) {
       return 'Email is required';
     }
-    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
     if (!emailRegex.hasMatch(value.trim())) {
       return 'Enter a valid email address';
     }
@@ -24,12 +24,16 @@ class Validators {
     if (value == null || value.trim().isEmpty) {
       return 'Username is required';
     }
-    if (value.trim().length < 3) {
+    final trimmed = value.trim();
+    if (trimmed.length < 3) {
       return 'Username must be at least 3 characters';
     }
-    final usernameRegex = RegExp(r'^[a-zA-Z0-9_]+$');
-    if (!usernameRegex.hasMatch(value.trim())) {
-      return 'Username can only contain letters, numbers, and underscores';
+    if (trimmed.length > 24) {
+      return 'Username must be 24 characters or less';
+    }
+    final usernameRegex = RegExp(r'^[a-zA-Z0-9_.]+$');
+    if (!usernameRegex.hasMatch(trimmed)) {
+      return 'Only letters, numbers, dots, and underscores allowed';
     }
     return null;
   }

@@ -1,18 +1,35 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../core/constants/firestore_collections.dart';
+import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/services/supabase_storage_service.dart';
 import '../../../../core/utils/image_utils.dart';
+import '../../../auth/providers/auth_providers.dart';
 import '../../../music/models/song_model.dart';
 import '../../../music/presentation/widgets/audio_lyrics_sheet.dart';
 
+final _userHighlightsProvider = StreamProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, userId) {
+  final authUser = ref.watch(authStateProvider).value;
+  if (authUser == null || userId.isEmpty) return Stream.value(const []);
+  return FirebaseFirestore.instance
+      .collection(FirestoreCollections.users)
+      .doc(userId)
+      .collection(FirestoreCollections.highlights)
+      .orderBy('createdAt', descending: true)
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+});
+
 /// Authentic Instagram Story Highlights horizontal row on Profile Screen.
-class HighlightsRow extends StatelessWidget {
+class HighlightsRow extends ConsumerWidget {
   final String userId;
   final bool isMe;
 
@@ -23,61 +40,86 @@ class HighlightsRow extends StatelessWidget {
   });
 
   Future<void> _createHighlight(BuildContext context) async {
+    if (userId.isEmpty) return;
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 50, maxWidth: 900);
+    final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 1080);
     if (picked == null || !context.mounted) return;
 
     final titleCtrl = TextEditingController();
-    final title = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.elevatedSurface,
-        title: Text('New highlight', style: AppTextStyles.mdBold),
-        content: TextField(
-          controller: titleCtrl,
-          style: AppTextStyles.baseRegular,
-          decoration: const InputDecoration(hintText: 'Highlight name (e.g. Trips, Fits)'),
+    String? title;
+    try {
+      title = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.elevatedSurface,
+          title: Text('New highlight', style: AppTextStyles.mdBold),
+          content: TextField(
+            controller: titleCtrl,
+            style: AppTextStyles.baseRegular,
+            decoration: const InputDecoration(hintText: 'Highlight name (e.g. Trips, Fits)'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('Cancel', style: TextStyle(color: AppColors.mutedText)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, titleCtrl.text.trim()),
+              child: const Text('Save', style: TextStyle(color: AppColors.instagramBlue)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: AppColors.mutedText)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, titleCtrl.text.trim()),
-            child: Text('Save', style: TextStyle(color: AppColors.instagramBlue)),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      titleCtrl.dispose();
+    }
     if (title == null || title.isEmpty) return;
 
-    final compressed = await ImageUtils.compressImage(File(picked.path));
-    final b64 = base64Encode(await compressed.readAsBytes());
-    final dataUri = 'data:image/webp;base64,$b64';
+    try {
+      final docRef = FirebaseFirestore.instance
+          .collection(FirestoreCollections.users)
+          .doc(userId)
+          .collection(FirestoreCollections.highlights)
+          .doc();
 
-    final ref = FirebaseFirestore.instance
-        .collection(FirestoreCollections.users)
-        .doc(userId)
-        .collection(FirestoreCollections.highlights)
-        .doc();
+      final String mediaUrl;
+      if (kIsWeb) {
+        final bytes = await picked.readAsBytes();
+        mediaUrl = await SupabaseStorageService.uploadBytes(
+          bytes,
+          'avatars/$userId/highlights/${docRef.id}.jpg',
+        );
+      } else {
+        final compressed = await ImageUtils.compressImage(File(picked.path));
+        mediaUrl = await SupabaseStorageService.uploadFile(
+          compressed,
+          'avatars/$userId/highlights/${docRef.id}.webp',
+        );
+      }
 
-    await ref.set({
-      'highlightId': ref.id,
-      'title': title,
-      'coverUrl': dataUri,
-      'mediaType': 'image',
-      'mediaURL': dataUri,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+      await docRef.set({
+        'highlightId': docRef.id,
+        'title': title,
+        'coverUrl': mediaUrl,
+        'mediaType': 'image',
+        'mediaURL': mediaUrl,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      if (context.mounted) {
+        context.showSnackBar('Failed to create highlight: $e', isError: true);
+      }
+    }
   }
 
   void _openHighlightViewer(BuildContext context, Map<String, dynamic> data) {
+    final mediaType = data['mediaType']?.toString() ?? 'image';
     final mediaUrl = data['mediaURL']?.toString() ?? data['coverUrl']?.toString() ?? '';
+    final isTextOnly = mediaType == 'text' || mediaUrl.isEmpty;
     final title = data['title']?.toString() ?? 'Highlight';
     final audioTrack = data['audioTrack']?.toString();
     final audioArtist = data['audioArtist']?.toString();
-    final highlightId = data['highlightId']?.toString();
+    final highlightId = data['highlightId']?.toString() ?? data['id']?.toString();
 
     showDialog(
       context: context,
@@ -87,14 +129,16 @@ class HighlightsRow extends StatelessWidget {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            if (mediaUrl.isNotEmpty)
+            if (!isTextOnly)
               ImageUtils.buildUniversalImage(mediaUrl, fit: BoxFit.contain)
             else
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    data['caption']?.toString() ?? title,
+                    (data['caption']?.toString().isNotEmpty == true)
+                        ? data['caption'].toString()
+                        : title,
                     style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
                     textAlign: TextAlign.center,
                   ),
@@ -112,6 +156,8 @@ class HighlightsRow extends StatelessWidget {
                       children: [
                         Text(
                           title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16),
                         ),
                         if (audioTrack != null && audioTrack.isNotEmpty)
@@ -134,9 +180,13 @@ class HighlightsRow extends StatelessWidget {
                               children: [
                                 const Icon(Icons.music_note_rounded, color: Colors.white, size: 13),
                                 const SizedBox(width: 4),
-                                Text(
-                                  '$audioTrack • ${audioArtist ?? ''}',
-                                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                Expanded(
+                                  child: Text(
+                                    '$audioTrack • ${audioArtist ?? ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                  ),
                                 ),
                               ],
                             ),
@@ -144,17 +194,23 @@ class HighlightsRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (isMe && highlightId != null)
+                  if (isMe && highlightId != null && highlightId.isNotEmpty)
                     IconButton(
                       icon: Icon(PhosphorIcons.trash(), color: Colors.white70),
                       onPressed: () async {
-                        await FirebaseFirestore.instance
-                            .collection(FirestoreCollections.users)
-                            .doc(userId)
-                            .collection(FirestoreCollections.highlights)
-                            .doc(highlightId)
-                            .delete();
-                        if (ctx.mounted) Navigator.pop(ctx);
+                        try {
+                          await FirebaseFirestore.instance
+                              .collection(FirestoreCollections.users)
+                              .doc(userId)
+                              .collection(FirestoreCollections.highlights)
+                              .doc(highlightId)
+                              .delete();
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            ctx.showSnackBar('Failed to delete highlight: $e', isError: true);
+                          }
+                        }
                       },
                     ),
                   IconButton(
@@ -171,95 +227,86 @@ class HighlightsRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection(FirestoreCollections.users)
-          .doc(userId)
-          .collection(FirestoreCollections.highlights)
-          .orderBy('createdAt', descending: true)
-          .snapshots(),
-      builder: (context, snapshot) {
-        final docs = snapshot.data?.docs ?? [];
-        if (docs.isEmpty && !isMe) return const SizedBox.shrink();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final highlightsAsync = ref.watch(_userHighlightsProvider(userId));
+    final docs = highlightsAsync.value ?? const [];
+    if (docs.isEmpty && !isMe) return const SizedBox.shrink();
 
-        return SizedBox(
-          height: 98,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            children: [
-              ...docs.map((doc) {
-                final data = doc.data();
-                final title = data['title']?.toString() ?? 'Highlight';
-                final coverUrl = data['coverUrl']?.toString() ?? '';
-                return Padding(
-                  padding: const EdgeInsets.only(right: 14),
-                  child: GestureDetector(
-                    onTap: () => _openHighlightViewer(context, data),
-                    child: SizedBox(
-                      width: 66,
-                      child: Column(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(2.5),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.borderDivider, width: 1.2),
-                            ),
-                            child: CircleAvatar(
-                              radius: 28,
-                              backgroundColor: AppColors.elevatedSurface,
-                              backgroundImage: coverUrl.isNotEmpty
-                                  ? ImageUtils.getUniversalImageProvider(coverUrl)
-                                  : null,
-                              child: coverUrl.isEmpty
-                                  ? Icon(PhosphorIcons.sparkle(), color: AppColors.primaryText, size: 22)
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText),
-                          ),
-                        ],
+    return SizedBox(
+      height: 108,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        children: [
+          ...docs.map((data) {
+            final title = data['title']?.toString() ?? 'Highlight';
+            final coverUrl = data['coverUrl']?.toString() ?? '';
+            return Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: GestureDetector(
+                onTap: () => _openHighlightViewer(context, data),
+                child: SizedBox(
+                  width: 66,
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.borderDivider, width: 1.2),
+                        ),
+                        child: CircleAvatar(
+                          radius: 28,
+                          backgroundColor: AppColors.elevatedSurface,
+                          backgroundImage: coverUrl.isNotEmpty
+                              ? ImageUtils.getUniversalImageProvider(coverUrl)
+                              : null,
+                          onBackgroundImageError: coverUrl.isNotEmpty ? (_, _) {} : null,
+                          child: coverUrl.isEmpty
+                              ? Icon(PhosphorIcons.sparkle(), color: AppColors.primaryText, size: 22)
+                              : null,
+                        ),
                       ),
-                    ),
-                  ),
-                );
-              }),
-              if (isMe)
-                GestureDetector(
-                  onTap: () => _createHighlight(context),
-                  child: SizedBox(
-                    width: 66,
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 62,
-                          height: 62,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.borderDivider, width: 1.2),
-                          ),
-                          child: Icon(Icons.add, color: AppColors.primaryText, size: 26),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          'New',
-                          style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText),
-                        ),
-                      ],
-                    ),
+                      const SizedBox(height: 5),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText),
+                      ),
+                    ],
                   ),
                 ),
-            ],
-          ),
-        );
-      },
+              ),
+            );
+          }),
+          if (isMe)
+            GestureDetector(
+              onTap: () => _createHighlight(context),
+              child: SizedBox(
+                width: 66,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 62,
+                      height: 62,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.borderDivider, width: 1.2),
+                      ),
+                      child: Icon(Icons.add, color: AppColors.primaryText, size: 26),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'New',
+                      style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/utils/image_utils.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../../auth/providers/auth_providers.dart';
 import '../../../profile/providers/user_providers.dart';
@@ -52,30 +53,31 @@ class _SharePostSheetState extends ConsumerState<SharePostSheet> {
         mediaType: widget.mediaType,
       );
 
+      if (!mounted) return;
       setState(() {
         _sentStatus[chatId] = true;
         _loadingStatus[chatId] = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loadingStatus[chatId] = false;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to share: $e'),
-            backgroundColor: AppColors.destructive,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to share: $e'),
+          backgroundColor: AppColors.destructive,
+        ),
+      );
     }
   }
 
   void _shareExternally() {
     final caption = widget.caption;
     final mediaUrl = widget.mediaURL ?? '';
-    final text = '${widget.shareTextPrefix}:\n\n$caption\n\n${mediaUrl.isNotEmpty ? "Link: $mediaUrl\n\n" : ""}Shared via Vortex App';
-    
+    final linkPart = mediaUrl.startsWith('http') ? 'Link: $mediaUrl\n\n' : '';
+    final text = '${widget.shareTextPrefix}:\n\n$caption\n\n${linkPart}Shared via Vortex App';
+
     SharePlus.instance.share(ShareParams(text: text));
   }
 
@@ -117,16 +119,16 @@ class _SharePostSheetState extends ConsumerState<SharePostSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
               child: Row(
                 children: [
-                  if (widget.mediaURL != null && widget.mediaType == 'image')
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        image: DecorationImage(
-                          image: NetworkImage(widget.mediaURL!),
-                          fit: BoxFit.cover,
-                        ),
+                  if (widget.mediaURL != null &&
+                      widget.mediaURL!.isNotEmpty &&
+                      widget.mediaType == 'image')
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: ImageUtils.buildUniversalImage(
+                        widget.mediaURL!,
+                        width: 50,
+                        height: 50,
+                        fit: BoxFit.cover,
                       ),
                     )
                   else if (widget.mediaURL != null && widget.mediaType == 'video')
@@ -292,8 +294,13 @@ class _SharePostSheetState extends ConsumerState<SharePostSheet> {
             leading: CircleAvatar(
               radius: 20,
               backgroundColor: AppColors.elevatedSurface,
-              backgroundImage: group.photoURL != null ? NetworkImage(group.photoURL!) : null,
-              child: group.photoURL == null
+              backgroundImage: (group.photoURL != null && group.photoURL!.isNotEmpty)
+                  ? ImageUtils.getUniversalImageProvider(group.photoURL!)
+                  : null,
+              onBackgroundImageError: (group.photoURL != null && group.photoURL!.isNotEmpty)
+                  ? (_, _) {}
+                  : null,
+              child: (group.photoURL == null || group.photoURL!.isEmpty)
                   ? Icon(PhosphorIcons.users(PhosphorIconsStyle.fill), color: AppColors.primaryAccent, size: 18)
                   : null,
             ),
@@ -360,7 +367,7 @@ class _SharePostSheetState extends ConsumerState<SharePostSheet> {
         ),
         child: Text(
           'Send',
-          style: AppTextStyles.xsBold.copyWith(color: Colors.black),
+          style: AppTextStyles.xsBold.copyWith(color: Colors.white),
         ),
       ),
     );

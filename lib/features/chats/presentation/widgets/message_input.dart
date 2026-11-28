@@ -47,6 +47,7 @@ class _MessageInputState extends ConsumerState<MessageInput> {
   final _picker = ImagePicker();
 
   bool _isRecording = false;
+  bool _isSendingVoice = false;
   Timer? _recordTimer;
   int _recordDuration = 0;
   final AudioRecorder _audioRecorder = AudioRecorder();
@@ -60,18 +61,28 @@ class _MessageInputState extends ConsumerState<MessageInput> {
 
   @override
   void dispose() {
+    if (_isRecording) {
+      _audioRecorder.stop().catchError((_) => null);
+    }
     _audioRecorder.dispose();
     _recordTimer?.cancel();
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
     _focusNode.dispose();
+    try {
+      ref.read(typingNotifierProvider).cancelTyping(widget.chatId);
+    } catch (_) {}
     super.dispose();
   }
 
   void _onTextChanged() {
     final hasText = _controller.text.trim().isNotEmpty;
     if (hasText != _showSendButton) setState(() => _showSendButton = hasText);
-    if (hasText) ref.read(typingNotifierProvider).onUserTyping(widget.chatId);
+    if (hasText) {
+      ref.read(typingNotifierProvider).onUserTyping(widget.chatId);
+    } else {
+      ref.read(typingNotifierProvider).cancelTyping(widget.chatId);
+    }
   }
 
   void _handleSend() {
@@ -136,66 +147,98 @@ class _MessageInputState extends ConsumerState<MessageInput> {
   }
 
   void _startRecording() async {
+    if (_isRecording || _isSendingVoice) return;
     try {
-      if (await _audioRecorder.hasPermission()) {
-        final tempDir = await getTemporaryDirectory();
-        final path = '${tempDir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        _localRecordPath = path;
-        await _audioRecorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-        if (mounted) {
-          setState(() {
-            _isRecording = true;
-            _recordDuration = 0;
-          });
-        }
-        _recordTimer?.cancel();
-        _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-          if (mounted) {
-            setState(() => _recordDuration++);
-          } else {
-            timer.cancel();
-          }
+      final hasPerm = await _audioRecorder.hasPermission();
+      if (!mounted) return;
+      if (!hasPerm) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone permission is required for voice messages.')),
+        );
+        return;
+      }
+      final tempDir = await getTemporaryDirectory();
+      if (!mounted) return;
+      final path = '${tempDir.path}${Platform.pathSeparator}voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      _localRecordPath = path;
+      await _audioRecorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      if (mounted) {
+        setState(() {
+          _isRecording = true;
+          _recordDuration = 0;
         });
       }
+      _recordTimer?.cancel();
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (mounted) {
+          setState(() => _recordDuration++);
+        } else {
+          timer.cancel();
+        }
+      });
     } catch (e) {
       debugPrint('Voice recording error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start recording: $e'), backgroundColor: AppColors.destructive),
+        );
+      }
     }
   }
 
   void _stopAndSendRecording() async {
+    if (_isSendingVoice || !_isRecording) return;
     _recordTimer?.cancel();
     _recordTimer = null;
+    final durationLabel = _formatRecordDuration();
+    setState(() {
+      _isRecording = false;
+      _isSendingVoice = true;
+      _recordDuration = 0;
+    });
+
+    File? recordedFile;
     try {
       final path = await _audioRecorder.stop();
       if (path != null) {
-        final file = File(path);
-        if (await file.exists()) {
+        recordedFile = File(path);
+        if (await recordedFile.exists()) {
           final currentUser = ref.read(authStateProvider).value;
           if (currentUser != null) {
-            final fileName = 'voice_messages/${currentUser.uid}/${DateTime.now().millisecondsSinceEpoch}.m4a';
-            final mediaURL = await SupabaseStorageService.uploadFile(file, fileName);
+            final fileName = 'chats/${widget.chatId}/media/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+            final mediaURL = await SupabaseStorageService.uploadFile(recordedFile, fileName);
             await ref.read(messageRepositoryProvider).sendMessage(
                   chatId: widget.chatId,
                   senderId: currentUser.uid,
-                  text: 'Voice message (${_formatRecordDuration()})',
+                  text: 'Voice message ($durationLabel)',
                   mediaURL: mediaURL,
                   mediaType: 'audio',
                 );
+            widget.onCancelReply?.call();
           }
         }
       }
     } catch (e) {
       debugPrint('Voice upload error: $e');
-    }
-    if (mounted) {
-      setState(() {
-        _isRecording = false;
-        _recordDuration = 0;
-      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Voice message failed: $e'), backgroundColor: AppColors.destructive),
+        );
+      }
+    } finally {
+      try {
+        if (recordedFile != null && await recordedFile.exists()) {
+          await recordedFile.delete();
+        }
+      } catch (_) {}
+      if (mounted) {
+        setState(() => _isSendingVoice = false);
+      }
     }
   }
 
   void _cancelRecording() async {
+    if (_isSendingVoice) return;
     _recordTimer?.cancel();
     _recordTimer = null;
     try {

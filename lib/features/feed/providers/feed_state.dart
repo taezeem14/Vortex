@@ -28,12 +28,13 @@ class FeedState {
     bool? isLoading,
     bool? hasMore,
     DocumentSnapshot? lastDoc,
+    bool clearLastDoc = false,
   }) {
     return FeedState(
       posts: posts ?? this.posts,
       isLoading: isLoading ?? this.isLoading,
       hasMore: hasMore ?? this.hasMore,
-      lastDoc: lastDoc ?? this.lastDoc,
+      lastDoc: clearLastDoc ? null : (lastDoc ?? this.lastDoc),
     );
   }
 

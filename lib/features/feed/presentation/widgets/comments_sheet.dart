@@ -8,6 +8,7 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../../auth/providers/auth_providers.dart';
 import '../../models/comment_model.dart';
+import '../../providers/feed_provider.dart';
 import '../../providers/feed_providers.dart';
 
 class CommentsSheet extends ConsumerStatefulWidget {
@@ -24,7 +25,14 @@ class CommentsSheet extends ConsumerStatefulWidget {
 
 class _CommentsSheetState extends ConsumerState<CommentsSheet> {
   final TextEditingController _commentController = TextEditingController();
+  late final Stream<List<CommentModel>> _commentsStream;
   bool _isPosting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _commentsStream = ref.read(postRepositoryProvider).getCommentsStream(widget.postId);
+  }
 
   @override
   void dispose() {
@@ -34,26 +42,25 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
 
   Future<void> _submitComment() async {
     final text = _commentController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _isPosting) return;
 
     final currentUserDoc = ref.read(currentUserDocProvider).value;
     if (currentUserDoc == null) return;
 
     setState(() => _isPosting = true);
-    _commentController.clear();
 
     try {
       await ref.read(postRepositoryProvider).addComment(
             postId: widget.postId,
             authorId: currentUserDoc.uid,
-            authorName: currentUserDoc.displayName.isNotEmpty ? currentUserDoc.displayName : currentUserDoc.username,
+            authorName: currentUserDoc.displayName.isNotEmpty
+                ? currentUserDoc.displayName
+                : currentUserDoc.username,
             authorPhoto: currentUserDoc.photoURL,
             text: text,
           );
-      
-      // Let's also trigger an in-app activity notification!
-      // Wait, we'll implement activity notification trigger here when we combine notifications!
-      // But for comments, it is a perfect addition. We will write the trigger after we write the comment.
+      _commentController.clear();
+      ref.read(recommendedFeedStateProvider.notifier).incrementCommentCount(widget.postId);
     } catch (e) {
       if (mounted) {
         context.showSnackBar('Failed to post comment: $e', isError: true);
@@ -67,7 +74,6 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final repo = ref.watch(postRepositoryProvider);
     final currentUserDoc = ref.watch(currentUserDocProvider).value;
 
     return Padding(
@@ -100,7 +106,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
             // Comments List
             Expanded(
               child: StreamBuilder<List<CommentModel>>(
-                stream: repo.getCommentsStream(widget.postId),
+                stream: _commentsStream,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return Center(
@@ -193,7 +199,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
                       Expanded(
                         child: TextField(
                           controller: _commentController,
-                          style: AppTextStyles.smRegular.copyWith(color: Colors.white),
+                          style: AppTextStyles.smRegular.copyWith(color: AppColors.primaryText),
                           textCapitalization: TextCapitalization.sentences,
                           decoration: InputDecoration(
                             hintText: 'Add a comment...',

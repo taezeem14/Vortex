@@ -224,10 +224,9 @@ class YouTubeMusicService {
     }
 
     final clientProfiles = [
+      [YoutubeApiClient.androidSdkless],
       [YoutubeApiClient.androidVr],
       [YoutubeApiClient.ios],
-      [YoutubeApiClient.androidSdkless],
-      [YoutubeApiClient.android, YoutubeApiClient.ios],
     ];
 
     for (final clients in clientProfiles) {
@@ -241,19 +240,20 @@ class YouTubeMusicService {
             .timeout(const Duration(seconds: 4));
 
         final candidates = <String>[];
-        final muxedMp4 = manifest.muxed.where((s) => s.container.name.toLowerCase() == 'mp4').toList();
         final mp4Audio = manifest.audioOnly.where((s) => s.container.name.toLowerCase() == 'mp4').toList();
         final webmAudio = manifest.audioOnly.where((s) => s.container.name.toLowerCase() == 'webm').toList();
+        final muxedMp4 = manifest.muxed.where((s) => s.container.name.toLowerCase() == 'mp4').toList();
 
-        if (muxedMp4.isNotEmpty) {
-          final itag18 = muxedMp4.firstWhere((s) => s.tag == 18, orElse: () => muxedMp4.first);
-          candidates.add(itag18.url.toString());
-        }
+        // Prioritize lightweight pure audio streams before bulky muxed video.
         if (mp4Audio.isNotEmpty) {
           candidates.add(mp4Audio.withHighestBitrate().url.toString());
         }
         if (webmAudio.isNotEmpty) {
           candidates.add(webmAudio.withHighestBitrate().url.toString());
+        }
+        if (muxedMp4.isNotEmpty) {
+          final itag18 = muxedMp4.firstWhere((s) => s.tag == 18, orElse: () => muxedMp4.first);
+          candidates.add(itag18.url.toString());
         }
 
         if (candidates.isNotEmpty) {
@@ -411,6 +411,7 @@ class YouTubeMusicService {
       final searchList = await _yt.search.search(query).timeout(const Duration(seconds: 5));
       final fallbackSongs = <Song>[];
       for (final video in searchList.take(effectiveLimit)) {
+        if (video.isLive) continue;
         if (!seen.add(video.id.value)) continue;
         final meta = parseYouTubeMetadata(video.title, video.author);
         fallbackSongs.add(
@@ -438,6 +439,7 @@ class YouTubeMusicService {
         final vid = extractVideoId(rawUrl) ?? rawUrl.replaceFirst('/watch?v=', '').split('&').first.trim();
         if (vid.isEmpty || !seen.add(vid)) continue;
         final durSecs = (item['duration'] as num?)?.toInt() ?? 210;
+        if (durSecs <= 0) continue;
         final rawTitle = item['title'] as String? ?? 'Track';
         final rawAuthor = item['uploaderName'] as String? ?? 'Artist';
         final meta = parseYouTubeMetadata(rawTitle, rawAuthor);

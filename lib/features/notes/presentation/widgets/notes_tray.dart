@@ -23,20 +23,24 @@ class NotesTray extends ConsumerWidget {
     final myNoteAsync = ref.watch(userNoteProvider(currentUid));
     final myNote = myNoteAsync.value;
     final following = currentUserDoc?.following ?? [];
+    final followers = currentUserDoc?.followers ?? [];
 
     final allNotes = activeNotesAsync.value ?? [];
     final otherNotes = allNotes.where((n) {
       if (n.authorId == currentUid) return false;
+      final isMutual = following.contains(n.authorId) && followers.contains(n.authorId);
       final isFollowed = following.contains(n.authorId);
-      final isOwner = n.authorId == 'taezeem';
-      return isFollowed || isOwner || allNotes.length <= 10;
+      if (n.isCloseFriends) {
+        return isMutual;
+      }
+      return isFollowed || isMutual;
     }).toList();
 
     return SizedBox(
-      height: 134,
+      height: 146,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
         children: [
           if (currentUserDoc != null)
             _NoteBubbleTile(
@@ -75,9 +79,12 @@ class _OtherUserNoteTile extends ConsumerWidget {
     return authorAsync.when(
       data: (user) {
         if (user == null) return const SizedBox.shrink();
+        final trimmedName = user.displayName.trim();
+        final first = trimmedName.isNotEmpty ? trimmedName.split(RegExp(r'\s+')).first : '';
+        final displayLabel = first.isNotEmpty ? first : user.username;
         return _NoteBubbleTile(
           avatarUrl: user.photoURL,
-          label: user.displayName.split(' ').first,
+          label: displayLabel,
           note: note,
           isCurrentUser: false,
           onTap: () {
@@ -147,45 +154,14 @@ class _NoteBubbleTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // Thought-cloud small dots
-                  Positioned(
-                    top: 34,
-                    left: 18,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: AppColors.elevatedSurface,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isCloseFriends
-                              ? AppColors.closeFriendsGreen
-                              : AppColors.borderDivider,
-                          width: 0.7,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 43,
-                    left: 25,
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: AppColors.elevatedSurface,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
                   // Floating Note Thought Cloud
                   Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 34, maxHeight: 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      constraints: const BoxConstraints(minHeight: 34, maxHeight: 46),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                       decoration: BoxDecoration(
                         color: AppColors.elevatedSurface,
                         borderRadius: BorderRadius.circular(14),
@@ -221,7 +197,7 @@ class _NoteBubbleTile extends StatelessWidget {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             color: AppColors.primaryText,
-                                            fontSize: 10.5,
+                                            fontSize: 10,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
@@ -229,15 +205,17 @@ class _NoteBubbleTile extends StatelessWidget {
                                     ],
                                   ),
                                 if (note!.text.isNotEmpty)
-                                  Text(
-                                    note!.text,
-                                    maxLines: hasMusic ? 1 : 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: hasMusic ? AppColors.mutedText : AppColors.primaryText,
-                                      fontSize: hasMusic ? 9.5 : 10.5,
-                                      height: 1.15,
+                                  Flexible(
+                                    child: Text(
+                                      note!.text,
+                                      maxLines: hasMusic ? 1 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: hasMusic ? AppColors.mutedText : AppColors.primaryText,
+                                        fontSize: hasMusic ? 9.2 : 10,
+                                        height: 1.12,
+                                      ),
                                     ),
                                   ),
                               ],
@@ -252,6 +230,37 @@ class _NoteBubbleTile extends StatelessWidget {
                                 ),
                               ),
                             ),
+                    ),
+                  ),
+                  // Thought-cloud small dots (rendered above avatar edge, below cloud)
+                  Positioned(
+                    top: 42,
+                    left: 18,
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: AppColors.elevatedSurface,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isCloseFriends
+                              ? AppColors.closeFriendsGreen
+                              : AppColors.borderDivider,
+                          width: 0.7,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 51,
+                    left: 25,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: AppColors.elevatedSurface,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
                 ],

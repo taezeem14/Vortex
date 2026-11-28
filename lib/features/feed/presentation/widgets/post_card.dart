@@ -16,6 +16,7 @@ import '../../../profile/providers/user_providers.dart';
 import '../../../status/presentation/widgets/status_ring.dart';
 import '../../../status/providers/status_providers.dart';
 import '../../models/post_model.dart';
+import '../../providers/feed_provider.dart';
 import '../../providers/feed_providers.dart';
 import 'burst_heart_animation.dart';
 import 'comments_sheet.dart';
@@ -54,6 +55,9 @@ class _PostCardState extends ConsumerState<PostCard> {
   @override
   void dispose() {
     _audio.removeListener(_onAudioChanged);
+    if (_audio.activeContextId == _audioCtxId) {
+      _audio.stop();
+    }
     super.dispose();
   }
 
@@ -64,7 +68,14 @@ class _PostCardState extends ConsumerState<PostCard> {
   @override
   void didUpdateWidget(PostCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.post != oldWidget.post) {
+    if (widget.post.postId != oldWidget.post.postId) {
+      _currentCarouselIndex = 0;
+      _isCaptionExpanded = false;
+      _showHeartOverlay = false;
+      _isLikedOptimistic = null;
+      _likesCountOptimistic = null;
+    } else if (widget.post.likesCount != oldWidget.post.likesCount ||
+        widget.post.likes.length != oldWidget.post.likes.length) {
       _isLikedOptimistic = null;
       _likesCountOptimistic = null;
     }
@@ -92,6 +103,9 @@ class _PostCardState extends ConsumerState<PostCard> {
 
     try {
       await ref.read(postRepositoryProvider).toggleLikePost(widget.post.postId, currentUid);
+      ref
+          .read(recommendedFeedStateProvider.notifier)
+          .updatePostLike(widget.post.postId, currentUid, !prevLiked);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -161,7 +175,7 @@ class _PostCardState extends ConsumerState<PostCard> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -185,7 +199,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                 ),
                 title: Text(isBookmarked ? 'Unsave' : 'Save', style: AppTextStyles.baseRegular),
                 onTap: () {
-                  Navigator.pop(context);
+                  Navigator.pop(sheetContext);
                   ref.read(postRepositoryProvider).toggleBookmarkPost(currentUid, widget.post.postId);
                 },
               ),
@@ -198,7 +212,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                     style: AppTextStyles.xsRegular,
                   ),
                   onTap: () {
-                    Navigator.pop(context);
+                    Navigator.pop(sheetContext);
                     _openMusicSheet();
                   },
                 ),
@@ -206,9 +220,9 @@ class _PostCardState extends ConsumerState<PostCard> {
                 leading: Icon(PhosphorIcons.paperPlaneTilt(), color: AppColors.primaryText),
                 title: Text('Share to...', style: AppTextStyles.baseRegular),
                 onTap: () {
-                  Navigator.pop(context);
+                  Navigator.pop(sheetContext);
                   final author = ref.read(userProfileStreamProvider(widget.post.authorId)).value;
-                  _sharePost(context, author?.username ?? 'user');
+                  if (mounted) _sharePost(this.context, author?.username ?? 'user');
                 },
               ),
               if (isMe || isAdmin)
@@ -219,10 +233,11 @@ class _PostCardState extends ConsumerState<PostCard> {
                     style: AppTextStyles.baseBold.copyWith(color: AppColors.destructive),
                   ),
                   onTap: () async {
-                    Navigator.pop(context);
+                    Navigator.pop(sheetContext);
+                    if (!mounted) return;
                     final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
+                      context: this.context,
+                      builder: (dialogContext) => AlertDialog(
                         backgroundColor: AppColors.elevatedSurface,
                         title: Text('Delete post?', style: AppTextStyles.mdBold),
                         content: Text(
@@ -231,11 +246,11 @@ class _PostCardState extends ConsumerState<PostCard> {
                         ),
                         actions: [
                           TextButton(
-                            onPressed: () => Navigator.pop(context, false),
+                            onPressed: () => Navigator.pop(dialogContext, false),
                             child: Text('Cancel', style: TextStyle(color: AppColors.primaryText)),
                           ),
                           TextButton(
-                            onPressed: () => Navigator.pop(context, true),
+                            onPressed: () => Navigator.pop(dialogContext, true),
                             child: Text('Delete', style: TextStyle(color: AppColors.destructive)),
                           ),
                         ],
@@ -243,12 +258,17 @@ class _PostCardState extends ConsumerState<PostCard> {
                     );
                     if (confirm == true) {
                       try {
-                        await ref.read(postRepositoryProvider).deletePost(widget.post.postId, widget.post.authorId);
-                        if (!context.mounted) return;
-                        context.showSnackBar('Post deleted');
+                        await ref
+                            .read(postRepositoryProvider)
+                            .deletePost(widget.post.postId, widget.post.authorId);
+                        ref
+                            .read(recommendedFeedStateProvider.notifier)
+                            .removePost(widget.post.postId);
+                        if (!mounted) return;
+                        this.context.showSnackBar('Post deleted');
                       } catch (e) {
-                        if (!context.mounted) return;
-                        context.showSnackBar('Failed to delete post: $e', isError: true);
+                        if (!mounted) return;
+                        this.context.showSnackBar('Failed to delete post: $e', isError: true);
                       }
                     }
                   },
@@ -258,8 +278,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                   leading: Icon(PhosphorIcons.warningOctagon(), color: AppColors.destructive),
                   title: Text('Report', style: TextStyle(color: AppColors.destructive)),
                   onTap: () {
-                    Navigator.pop(context);
-                    context.showSnackBar('Thanks for letting us know.');
+                    Navigator.pop(sheetContext);
+                    if (mounted) this.context.showSnackBar('Thanks for letting us know.');
                   },
                 ),
               const SizedBox(height: 10),
@@ -273,6 +293,7 @@ class _PostCardState extends ConsumerState<PostCard> {
   List<TextSpan> _buildStyledCaptionSpans(String caption) {
     final spans = <TextSpan>[];
     final words = caption.split(' ');
+    final tagColor = AppColors.isDark ? const Color(0xFFE0F1FF) : const Color(0xFF00376B);
     for (int i = 0; i < words.length; i++) {
       final word = words[i];
       final suffix = i < words.length - 1 ? ' ' : '';
@@ -281,7 +302,7 @@ class _PostCardState extends ConsumerState<PostCard> {
         TextSpan(
           text: '$word$suffix',
           style: AppTextStyles.smRegular.copyWith(
-            color: isTagOrMention ? const Color(0xFFE0F1FF) : AppColors.primaryText,
+            color: isTagOrMention ? tagColor : AppColors.primaryText,
             fontWeight: isTagOrMention ? FontWeight.w500 : FontWeight.w400,
           ),
         ),
@@ -428,6 +449,14 @@ class _PostCardState extends ConsumerState<PostCard> {
             child: Stack(
               alignment: Alignment.center,
               children: [
+                if (widget.post.mediaURLs.isEmpty && widget.post.hasMusic)
+                  Container(
+                    height: 120,
+                    width: double.infinity,
+                    color: AppColors.secondaryBackground,
+                    alignment: Alignment.center,
+                    child: Icon(Icons.music_note_rounded, color: AppColors.mutedText, size: 36),
+                  ),
                 if (widget.post.mediaURLs.isNotEmpty)
                   AspectRatio(
                     aspectRatio: 1.0,
@@ -560,9 +589,10 @@ class _PostCardState extends ConsumerState<PostCard> {
                   authorAsync.when(
                     data: (author) {
                       if (author == null) return const SizedBox.shrink();
-                      final displayCaption = _isCaptionExpanded || widget.post.caption.length <= 105
+                      final chars = widget.post.caption.characters;
+                      final displayCaption = _isCaptionExpanded || chars.length <= 105
                           ? widget.post.caption
-                          : '${widget.post.caption.substring(0, 105)}...';
+                          : '${chars.take(105)}...';
 
                       return RichText(
                         text: TextSpan(

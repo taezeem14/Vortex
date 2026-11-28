@@ -86,17 +86,22 @@ class MessageRepository {
   }
 
   Future<void> deleteMessage(String chatId, String messageId) async {
-    await _firestore
-        .collection(FirestoreCollections.chats)
-        .doc(chatId)
-        .collection(FirestoreCollections.messages)
-        .doc(messageId)
-        .update({
-          'text': 'This message was deleted',
-          'mediaURL': null,
-          'mediaType': 'text',
-          'isDeleted': true,
-        });
+    final chatRef = _firestore.collection(FirestoreCollections.chats).doc(chatId);
+    final msgRef = chatRef.collection(FirestoreCollections.messages).doc(messageId);
+    final chatSnap = await chatRef.get();
+    final batch = _firestore.batch();
+    batch.update(msgRef, {
+      'text': 'This message was deleted',
+      'mediaURL': null,
+      'mediaType': 'text',
+      'isDeleted': true,
+      'isPinned': false,
+    });
+    final pinned = chatSnap.data()?['pinnedMessage'];
+    if (pinned is Map && pinned['messageId'] == messageId) {
+      batch.update(chatRef, {'pinnedMessage': FieldValue.delete()});
+    }
+    await batch.commit();
   }
 
   Future<void> addMessageReaction({
@@ -114,24 +119,28 @@ class MessageRepository {
     await _firestore.runTransaction((transaction) async {
       final snap = await transaction.get(docRef);
       if (snap.exists) {
-        final reactions = Map<String, dynamic>.from(snap.data()?['reactions'] ?? {});
-        
-        final currentForEmoji = reactions[emoji];
-        final bool alreadyHadThisEmoji = currentForEmoji is List && currentForEmoji.contains(uid);
-
-        reactions.forEach((key, val) {
-          if (val is List) {
-            val.remove(uid);
-          }
-        });
-
-        if (!alreadyHadThisEmoji) {
-          final list = List<String>.from(reactions[emoji] ?? []);
-          list.add(uid);
-          reactions[emoji] = list;
+        final rawReactions = snap.data()?['reactions'];
+        final reactions = <String, List<String>>{};
+        if (rawReactions is Map) {
+          rawReactions.forEach((key, val) {
+            if (val is Iterable) {
+              reactions[key.toString()] = val.whereType<String>().toList();
+            }
+          });
         }
 
-        reactions.removeWhere((key, val) => val is List && val.isEmpty);
+        final bool alreadyHadThisEmoji = reactions[emoji]?.contains(uid) ?? false;
+
+        for (final list in reactions.values) {
+          list.remove(uid);
+        }
+
+        if (!alreadyHadThisEmoji) {
+          final list = reactions.putIfAbsent(emoji, () => <String>[]);
+          list.add(uid);
+        }
+
+        reactions.removeWhere((_, list) => list.isEmpty);
 
         transaction.update(docRef, {'reactions': reactions});
       }
@@ -145,11 +154,8 @@ class MessageRepository {
     String? senderName,
   }) async {
     final chatRef = _firestore.collection(FirestoreCollections.chats).doc(chatId);
-    final messageRef = _firestore
-        .collection(FirestoreCollections.chats)
-        .doc(chatId)
-        .collection(FirestoreCollections.messages)
-        .doc(message.messageId);
+    final messageRef = chatRef.collection(FirestoreCollections.messages).doc(message.messageId);
+    final chatSnap = await chatRef.get();
 
     final pinnedData = {
       'messageId': message.messageId,
@@ -162,6 +168,16 @@ class MessageRepository {
     };
 
     final batch = _firestore.batch();
+    final prevPinned = chatSnap.data()?['pinnedMessage'];
+    if (prevPinned is Map) {
+      final prevId = prevPinned['messageId']?.toString();
+      if (prevId != null && prevId.isNotEmpty && prevId != message.messageId) {
+        batch.update(
+          chatRef.collection(FirestoreCollections.messages).doc(prevId),
+          {'isPinned': false},
+        );
+      }
+    }
     batch.update(chatRef, {'pinnedMessage': pinnedData});
     batch.update(messageRef, {'isPinned': true});
     await batch.commit();
@@ -211,7 +227,12 @@ class MessageRepository {
     final chatRef = _firestore.collection(FirestoreCollections.chats).doc(chatId);
     final chatDoc = await chatRef.get();
     if (chatDoc.exists) {
-      final lastMsgData = chatDoc.data()?['lastMessage'];
+      final data = chatDoc.data();
+      final pinned = data?['pinnedMessage'];
+      if (pinned is Map && pinned['messageId'] == messageId) {
+        await chatRef.update({'pinnedMessage.text': newText});
+      }
+      final lastMsgData = data?['lastMessage'];
       if (lastMsgData != null) {
         final latestMsgs = await _firestore
             .collection(FirestoreCollections.chats)

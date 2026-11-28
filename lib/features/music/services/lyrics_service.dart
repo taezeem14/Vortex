@@ -114,7 +114,7 @@ class LyricsService {
   static bool isTempoModified(String title, [String? artist]) {
     final combined = '$title ${artist ?? ''}'.toLowerCase();
     final regex = RegExp(
-      r'\b(slowed(\s*(down|and|\+|&)?\s*reverb)?|reverb|sped\s*up|speed\s*up|speedup|nightcore|daycore|pitched(\s*(up|down))?|fast\s*(version|song|audio)?|slow\s*(version|song|audio)?|chopped(\s*(&|and)?\s*screwed)?|8d(\s*audio)?|16d|bass\s*boost(ed)?)\b',
+      r'\b(slowed(\s*(down|and|\+|&)?\s*reverb)?|reverb|sped\s*up|speed\s*up|speedup|nightcore|daycore|pitched(\s*(up|down))?|fast\s+(version|song|audio|edit)|slow\s+(version|song|audio|edit)|chopped(\s*(&|and)?\s*screwed)?|8d(\s*audio)?|16d|bass\s*boost(ed)?)\b',
       caseSensitive: false,
     );
     return regex.hasMatch(combined);
@@ -124,7 +124,7 @@ class LyricsService {
     final cleaned = input
         .replaceAll(
           RegExp(
-            r'^\s*[【\[\(\]](?:mv|pv|official\s*(?:music\s*)?video|video\s*oficial|clip\s*officiel)[】\]\)]\s*',
+            r'^\s*[【\[\(（](?:mv|pv|official\s*(?:music\s*)?video|video\s*oficial|clip\s*officiel)[】\]\)）]\s*',
             caseSensitive: false,
           ),
           '',
@@ -147,7 +147,7 @@ class LyricsService {
           ),
           '',
         )
-        .replaceAll(RegExp(r'^\s*\d{1,3}[\.\s-]+\s*'), '')
+        .replaceAll(RegExp(r'^\s*\d{1,3}\s*[\.\-\)]\s+'), '')
         .replaceAll(RegExp(r'^["“”«»\x27]+|["“”«»\x27]+$'), '')
         .replaceAll(RegExp(r'["“”«»]'), '')
         .trim();
@@ -255,7 +255,8 @@ class LyricsService {
       final prefixString = prefixMatch.group(0)!;
       final bodyText = trimmed.substring(prefixMatch.end).trim();
 
-      final timeMatches = individualTagRegex.allMatches(prefixString);
+      final timeMatches = individualTagRegex.allMatches(prefixString).toList();
+      Duration? firstLineTs;
       for (final match in timeMatches) {
         final hours = match.group(1) != null ? (int.tryParse(match.group(1)!) ?? 0) : 0;
         final mins = int.tryParse(match.group(2) ?? '0') ?? 0;
@@ -271,13 +272,44 @@ class LyricsService {
           millis = int.tryParse(frac.substring(0, 3)) ?? 0;
         }
 
-        final lineTs = Duration(hours: hours, minutes: mins, seconds: secs, milliseconds: millis) + globalOffset;
+        // Standard LRC [offset:+ms] shifts lyrics earlier (subtract offset).
+        final lineTs = Duration(hours: hours, minutes: mins, seconds: secs, milliseconds: millis) - globalOffset;
         final validLineTs = lineTs.isNegative ? Duration.zero : lineTs;
+        firstLineTs ??= validLineTs;
+        final tsDelta = validLineTs - firstLineTs;
 
         final syllableMatches = syllableTagRegex.allMatches(bodyText).toList();
         if (syllableMatches.isNotEmpty) {
           final words = <LyricWord>[];
           final cleanBuffer = StringBuffer();
+
+          // Preserve any leading text before the first <mm:ss.xx> tag (Enhanced LRC).
+          if (syllableMatches.first.start > 0) {
+            final leadingText = bodyText.substring(0, syllableMatches.first.start);
+            if (leadingText.isNotEmpty) {
+              cleanBuffer.write(leadingText);
+              final firstSm = syllableMatches.first;
+              final fMin = int.tryParse(firstSm.group(1) ?? '0') ?? 0;
+              final fSec = int.tryParse(firstSm.group(2) ?? '0') ?? 0;
+              final fFrac = firstSm.group(3) ?? '0';
+              int fMil = 0;
+              if (fFrac.length == 1) {
+                fMil = (int.tryParse(fFrac) ?? 0) * 100;
+              } else if (fFrac.length == 2) {
+                fMil = (int.tryParse(fFrac) ?? 0) * 10;
+              } else if (fFrac.length >= 3) {
+                fMil = int.tryParse(fFrac.substring(0, 3)) ?? 0;
+              }
+              final firstWordTs =
+                  Duration(minutes: fMin, seconds: fSec, milliseconds: fMil) - globalOffset + tsDelta;
+              final leadDiff = firstWordTs - validLineTs;
+              words.add(LyricWord(
+                timestamp: validLineTs,
+                duration: leadDiff > Duration.zero ? leadDiff : const Duration(milliseconds: 350),
+                text: leadingText,
+              ));
+            }
+          }
 
           for (int i = 0; i < syllableMatches.length; i++) {
             final sm = syllableMatches[i];
@@ -293,7 +325,8 @@ class LyricsService {
               sMillis = int.tryParse(sFrac.substring(0, 3)) ?? 0;
             }
 
-            final wordTs = Duration(minutes: sMins, seconds: sSecs, milliseconds: sMillis) + globalOffset;
+            final wordTs =
+                Duration(minutes: sMins, seconds: sSecs, milliseconds: sMillis) - globalOffset + tsDelta;
             final wordText = sm.group(4) ?? '';
             cleanBuffer.write(wordText);
 
@@ -311,7 +344,8 @@ class LyricsService {
               } else if (nFrac.length >= 3) {
                 nMil = int.tryParse(nFrac.substring(0, 3)) ?? 0;
               }
-              final nextTs = Duration(minutes: nMin, seconds: nSec, milliseconds: nMil) + globalOffset;
+              final nextTs =
+                  Duration(minutes: nMin, seconds: nSec, milliseconds: nMil) - globalOffset + tsDelta;
               final diff = nextTs - wordTs;
               if (diff > Duration.zero) wordDur = diff;
             }
@@ -535,14 +569,13 @@ class LyricsService {
           if (decoded is Map && decoded['lyrics'] is String) {
             final plainLyrics = (decoded['lyrics'] as String).trim();
             if (plainLyrics.isNotEmpty) {
-              final res = LyricsResult(
+              fallbackPlainResult ??= LyricsResult(
                 syncedLyrics: const [],
                 plainLyrics: plainLyrics,
                 hasSynced: false,
                 hasWordSync: false,
               );
-              _cacheLyrics(cacheKey, res);
-              return res;
+              break;
             }
           }
         }
@@ -567,7 +600,6 @@ class LyricsService {
       return fallbackPlainResult;
     }
 
-    _cacheLyrics(cacheKey, LyricsResult.empty);
     return LyricsResult.empty;
   }
 
@@ -660,9 +692,13 @@ class LyricsService {
         );
         final resp = await http.get(url).timeout(const Duration(seconds: 5));
         if (resp.statusCode == 200) {
-          final json = jsonDecode(resp.body) as List;
-          final parts = json[0] as List?;
-          final fullTranslated = parts?.map((p) => p[0]?.toString() ?? '').join() ?? '';
+          final json = jsonDecode(resp.body);
+          final parts = (json is List && json.isNotEmpty && json[0] is List) ? json[0] as List : null;
+          final fullTranslated = parts
+                  ?.whereType<List>()
+                  .map((p) => p.isNotEmpty ? (p[0]?.toString() ?? '') : '')
+                  .join() ??
+              '';
           final split = fullTranslated.split(RegExp(r'\s*;;\s*'));
           for (int i = 0; i < chunk.length; i++) {
             final transText = i < split.length ? split[i].trim() : null;
@@ -673,6 +709,9 @@ class LyricsService {
         }
       }
 
+      if (_translatedCache.length >= 60) {
+        _translatedCache.remove(_translatedCache.keys.first);
+      }
       _translatedCache[cacheKey] = translatedLines;
       return translatedLines;
     } catch (_) {
@@ -683,7 +722,7 @@ class LyricsService {
   /// Batched romanization for non-Latin lyrics (ported from Sine)
   static Future<List<LyricLine>> romanizeLyrics(List<LyricLine> lines) async {
     if (lines.isEmpty) return lines;
-    final cacheKey = 'rom_${lines.first.text.hashCode}_${lines.length}';
+    final cacheKey = 'rom_${lines.map((l) => l.text).join('|').hashCode}_${lines.length}';
     if (_translatedCache.containsKey(cacheKey)) return _translatedCache[cacheKey]!;
 
     try {
@@ -701,11 +740,13 @@ class LyricsService {
         );
         final resp = await http.get(url).timeout(const Duration(seconds: 5));
         if (resp.statusCode == 200) {
-          final json = jsonDecode(resp.body) as List;
-          final parts = json[0] as List?;
+          final json = jsonDecode(resp.body);
+          final parts = (json is List && json.isNotEmpty && json[0] is List) ? json[0] as List : null;
           String? romText;
-          if (parts != null && parts.isNotEmpty && parts.last is List && (parts.last as List).length > 2) {
-            romText = parts.last[3]?.toString() ?? parts.last[2]?.toString();
+          if (parts != null && parts.isNotEmpty && parts.last is List) {
+            final last = parts.last as List;
+            romText = (last.length > 3 ? last[3]?.toString() : null) ??
+                (last.length > 2 ? last[2]?.toString() : null);
           }
           if (romText != null && romText.isNotEmpty) {
             final split = romText.split(RegExp(r'\s*0000\s*'));
@@ -721,6 +762,9 @@ class LyricsService {
         }
       }
 
+      if (_translatedCache.length >= 60) {
+        _translatedCache.remove(_translatedCache.keys.first);
+      }
       _translatedCache[cacheKey] = romanizedLines;
       return romanizedLines;
     } catch (_) {

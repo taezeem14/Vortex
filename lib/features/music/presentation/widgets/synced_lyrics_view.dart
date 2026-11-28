@@ -50,6 +50,21 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
   }
 
   @override
+  void didUpdateWidget(covariant SyncedLyricsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.song.id != widget.song.id) {
+      _enhancedLines = null;
+      _lineKeys.clear();
+      _lastIndex = -1;
+      _showTranslation = false;
+      _showRomanization = false;
+      _isTranslating = false;
+      _isRomanizing = false;
+      _userScrolling = false;
+    }
+  }
+
+  @override
   void dispose() {
     _audio.removeListener(_onAudioChanged);
     _userScrollTimer?.cancel();
@@ -72,7 +87,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     }
 
     final keyContext = _lineKeys[index]?.currentContext;
-    if (keyContext != null) {
+    if (keyContext != null && keyContext.mounted) {
       Scrollable.ensureVisible(
         keyContext,
         alignment: 0.45,
@@ -92,11 +107,13 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
   }
 
   Future<void> _toggleTranslation(List<LyricLine> sourceLines) async {
+    if (_isTranslating) return;
     setState(() => _showTranslation = !_showTranslation);
     if (_showTranslation && (_enhancedLines == null || !_enhancedLines!.any((l) => l.translation != null))) {
+      final songId = widget.song.id;
       setState(() => _isTranslating = true);
-      final translated = await LyricsService.translateLyrics(sourceLines);
-      if (mounted) {
+      final translated = await LyricsService.translateLyrics(_enhancedLines ?? sourceLines);
+      if (mounted && widget.song.id == songId) {
         setState(() {
           _enhancedLines = translated;
           _isTranslating = false;
@@ -106,11 +123,13 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
   }
 
   Future<void> _toggleRomanization(List<LyricLine> sourceLines) async {
+    if (_isRomanizing) return;
     setState(() => _showRomanization = !_showRomanization);
     if (_showRomanization && (_enhancedLines == null || !_enhancedLines!.any((l) => l.romanization != null))) {
+      final songId = widget.song.id;
       setState(() => _isRomanizing = true);
       final romanized = await LyricsService.romanizeLyrics(_enhancedLines ?? sourceLines);
-      if (mounted) {
+      if (mounted && widget.song.id == songId) {
         setState(() {
           _enhancedLines = romanized;
           _isRomanizing = false;
@@ -121,7 +140,8 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_audio.isLoadingLyrics) {
+    final isCurrentTrack = _audio.currentSong?.id == widget.song.id;
+    if (!isCurrentTrack || _audio.isLoadingLyrics) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -272,6 +292,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
                                 _KaraokeWordSweep(
                                   line: line,
                                   positionNotifier: _audio.positionNotifier,
+                                  fontSize: widget.compact ? 17 : 20,
                                 )
                               else
                                 Text(
@@ -361,6 +382,7 @@ class LiveStoryLyricsOverlay extends StatelessWidget {
     return AnimatedBuilder(
       animation: audio,
       builder: (context, _) {
+        if (audio.currentSong?.id != song.id) return const SizedBox.shrink();
         final lines = audio.lyrics.syncedLyrics;
         if (lines.isEmpty) return const SizedBox.shrink();
 
@@ -472,23 +494,25 @@ class _LyricChip extends StatelessWidget {
 class _KaraokeWordSweep extends StatelessWidget {
   final LyricLine line;
   final ValueListenable<Duration> positionNotifier;
+  final double fontSize;
 
   const _KaraokeWordSweep({
     required this.line,
     required this.positionNotifier,
+    this.fontSize = 20,
   });
 
   @override
   Widget build(BuildContext context) {
-    const activeStyle = TextStyle(
+    final activeStyle = TextStyle(
       color: Colors.white,
-      fontSize: 20,
+      fontSize: fontSize,
       fontWeight: FontWeight.w800,
       height: 1.4,
     );
-    const inactiveStyle = TextStyle(
-      color: Color(0x66FFFFFF),
-      fontSize: 20,
+    final inactiveStyle = TextStyle(
+      color: const Color(0x66FFFFFF),
+      fontSize: fontSize,
       fontWeight: FontWeight.w800,
       height: 1.4,
     );
@@ -502,8 +526,8 @@ class _KaraokeWordSweep extends StatelessWidget {
           children: line.words.map((word) {
             final startMs = word.timestamp.inMilliseconds;
             final durMs = word.duration.inMilliseconds;
-            final effectiveStart = startMs - (durMs * 0.1).round();
-            final totalSpan = (durMs * 1.4).round();
+            final effectiveStart = startMs;
+            final totalSpan = durMs > 0 ? durMs : 350;
 
             double progress = 0.0;
             if (curMs >= effectiveStart + totalSpan) {

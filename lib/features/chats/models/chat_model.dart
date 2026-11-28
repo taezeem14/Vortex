@@ -25,6 +25,7 @@ class LastMessageModel {
   factory LastMessageModel.fromJson(Map<String, dynamic> json) {
     DateTime? parseDateTime(dynamic value) {
       if (value is Timestamp) return value.toDate();
+      if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
       if (value is String) return DateTime.tryParse(value);
       return null;
     }
@@ -72,6 +73,7 @@ class PinnedMessageModel {
   factory PinnedMessageModel.fromJson(Map<String, dynamic> json) {
     DateTime parseDate(dynamic val) {
       if (val is Timestamp) return val.toDate();
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
       if (val is String) return DateTime.tryParse(val) ?? DateTime.now();
       return DateTime.now();
     }
@@ -128,8 +130,19 @@ class ChatModel {
   factory ChatModel.fromJson(Map<String, dynamic> json) {
     DateTime? parseDateTime(dynamic value) {
       if (value is Timestamp) return value.toDate();
+      if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
       if (value is String) return DateTime.tryParse(value);
       return null;
+    }
+
+    final rawUnread = json['unreadCount'];
+    final safeUnread = <String, int>{};
+    if (rawUnread is Map) {
+      rawUnread.forEach((k, v) {
+        if (k != null && v is num) {
+          safeUnread[k.toString()] = v.toInt();
+        }
+      });
     }
 
     return ChatModel(
@@ -142,8 +155,7 @@ class ChatModel {
       pinnedMessage: json['pinnedMessage'] != null
           ? PinnedMessageModel.fromJson(Map<String, dynamic>.from(json['pinnedMessage']))
           : null,
-      unreadCount: (json['unreadCount'] as Map<String, dynamic>? ?? {})
-          .map((k, v) => MapEntry(k, (v as num).toInt())),
+      unreadCount: safeUnread,
       themeKey: json['themeKey']?.toString() ?? 'default',
       createdAt: parseDateTime(json['createdAt']),
       updatedAt: parseDateTime(json['updatedAt']),

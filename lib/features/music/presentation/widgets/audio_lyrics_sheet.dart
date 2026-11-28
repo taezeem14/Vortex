@@ -49,18 +49,23 @@ class AudioLyricsSheet extends StatefulWidget {
 class _AudioLyricsSheetState extends State<AudioLyricsSheet> {
   final AudioPreviewManager _audio = AudioPreviewManager.instance;
   late final String _ctxId;
+  double? _dragRatio;
 
   @override
   void initState() {
     super.initState();
     _ctxId = 'audio_sheet_${widget.song.id}_${widget.song.title}';
     _audio.addListener(_refresh);
+    _startPlayback();
+  }
+
+  void _startPlayback() {
     _audio.playSong(
       widget.song,
       contextId: _ctxId,
       clipStartMs: widget.clipStartMs,
       clipDurationMs: widget.loopFullSong ? 0 : widget.clipDurationMs,
-      loopClip: !widget.loopFullSong,
+      loopClip: true,
       loadLyrics: true,
     );
   }
@@ -88,6 +93,7 @@ class _AudioLyricsSheetState extends State<AudioLyricsSheet> {
   Widget build(BuildContext context) {
     final isPlaying = _audio.isPlayingContext(_ctxId);
     final isLoading = _audio.isLoadingContext(_ctxId);
+    final errorMsg = _audio.activeContextId == _ctxId ? _audio.error : null;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.78,
@@ -149,19 +155,15 @@ class _AudioLyricsSheetState extends State<AudioLyricsSheet> {
                   ),
                 ),
                 IconButton(
-                  onPressed: () {
-                    if (isPlaying) {
-                      _audio.pause();
-                    } else {
-                      _audio.playSong(
-                        widget.song,
-                        contextId: _ctxId,
-                        clipStartMs: widget.clipStartMs,
-                        clipDurationMs: widget.loopFullSong ? 0 : widget.clipDurationMs,
-                        loopClip: !widget.loopFullSong,
-                      );
-                    }
-                  },
+                  onPressed: isLoading
+                      ? null
+                      : () {
+                          if (isPlaying) {
+                            _audio.pause();
+                          } else {
+                            _startPlayback();
+                          }
+                        },
                   icon: isLoading
                       ? const SizedBox(
                           width: 24,
@@ -176,19 +178,55 @@ class _AudioLyricsSheetState extends State<AudioLyricsSheet> {
                 ),
                 IconButton(
                   icon: Icon(PhosphorIcons.x(), color: Colors.white70, size: 22),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () {
+                    if (_audio.activeContextId == _ctxId) {
+                      _audio.stop();
+                    }
+                    Navigator.pop(context);
+                  },
                 ),
               ],
             ),
           ),
-          // Scrubber
+          if (errorMsg != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.redAccent, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        errorMsg,
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _startPlayback,
+                      child: const Text('Retry', style: TextStyle(color: AppColors.instagramBlue)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          // Scrubber (only seeks on drag end to avoid ExoPlayer seek storms)
           ValueListenableBuilder<Duration>(
             valueListenable: _audio.positionNotifier,
             builder: (context, pos, _) {
               final dur = _audio.duration.inMilliseconds > 0
                   ? _audio.duration
                   : const Duration(minutes: 3);
-              final ratio = (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+              final liveRatio = (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+              final displayRatio = _dragRatio ?? liveRatio;
+              final displayPos = _dragRatio != null
+                  ? Duration(milliseconds: (_dragRatio! * dur.inMilliseconds).round())
+                  : pos;
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Column(
@@ -203,8 +241,10 @@ class _AudioLyricsSheetState extends State<AudioLyricsSheet> {
                         thumbColor: Colors.white,
                       ),
                       child: Slider(
-                        value: ratio,
-                        onChanged: (v) {
+                        value: displayRatio,
+                        onChanged: (v) => setState(() => _dragRatio = v),
+                        onChangeEnd: (v) {
+                          setState(() => _dragRatio = null);
                           _audio.seek(Duration(milliseconds: (v * dur.inMilliseconds).round()));
                         },
                       ),
@@ -212,7 +252,7 @@ class _AudioLyricsSheetState extends State<AudioLyricsSheet> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(_fmt(pos), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                        Text(_fmt(displayPos), style: const TextStyle(color: Colors.white54, fontSize: 11)),
                         Text(_fmt(dur), style: const TextStyle(color: Colors.white54, fontSize: 11)),
                       ],
                     ),

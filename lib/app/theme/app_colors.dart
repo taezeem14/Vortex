@@ -2,7 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 
 class AppColors {
+  static bool? _isDarkOverride;
+
+  static void setDarkMode(bool isDark) {
+    _isDarkOverride = isDark;
+  }
+
   static bool get isDark {
+    if (_isDarkOverride != null) return _isDarkOverride!;
     try {
       return Hive.box('settings').get('isDark', defaultValue: true);
     } catch (_) {

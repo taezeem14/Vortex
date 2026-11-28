@@ -36,6 +36,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   bool _isUploading = false;
   double _uploadProgress = 0.0;
   bool _showMentionPanel = false;
+  int _previousMessageCount = 0;
 
   @override
   void initState() {
@@ -79,15 +80,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       _showMentionPanel = false;
     });
 
-    await ref.read(messageRepositoryProvider).sendMessage(
-      chatId: widget.groupId,
-      senderId: currentUser.uid,
-      text: text,
-      mediaType: 'text',
-      replyTo: replyToId,
-    );
-
-    _scrollToBottom();
+    try {
+      await ref.read(messageRepositoryProvider).sendMessage(
+        chatId: widget.groupId,
+        senderId: currentUser.uid,
+        text: text,
+        replyTo: replyToId,
+      );
+      _scrollToBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to send message: $e'), backgroundColor: AppColors.destructive),
+        );
+      }
+    }
   }
 
   Future<void> _handleSendMedia(File file, String type) async {
@@ -100,12 +107,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     });
 
     try {
-      final storagePath = 'groups/${widget.groupId}/media/${DateTime.now().millisecondsSinceEpoch}_${file.path.split('/').last}';
+      final fileName = file.path.split(RegExp(r'[/\\]')).last;
+      final storagePath = 'groups/${widget.groupId}/media/${DateTime.now().millisecondsSinceEpoch}_$fileName';
       final downloadUrl = await ref.read(messageRepositoryProvider).uploadMedia(file, storagePath);
 
-      setState(() {
-        _uploadProgress = 0.9;
-      });
+      if (mounted) {
+        setState(() {
+          _uploadProgress = 0.9;
+        });
+      }
 
       await ref.read(messageRepositoryProvider).sendMessage(
         chatId: widget.groupId,
@@ -115,9 +125,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         replyTo: _replyingToMessage?.messageId,
       );
 
-      setState(() {
-        _replyingToMessage = null;
-      });
+      if (mounted) {
+        setState(() {
+          _replyingToMessage = null;
+        });
+      }
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
@@ -201,7 +213,12 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
           Expanded(
             child: messagesAsync.when(
               data: (messages) {
-                WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+                if (messages.length > _previousMessageCount) {
+                  _previousMessageCount = messages.length;
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+                } else if (messages.length < _previousMessageCount) {
+                  _previousMessageCount = messages.length;
+                }
 
                 if (messages.isEmpty) {
                   return Center(
@@ -293,16 +310,39 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
           
           if (_showMentionPanel) _buildMentionPanel(groupDetailsAsync),
 
-          MessageInput(
-            chatId: widget.groupId,
-            replyText: _replyingToMessage?.text,
-            onCancelReply: () {
-              setState(() {
-                _replyingToMessage = null;
-              });
+          Builder(
+            builder: (_) {
+              final group = groupDetailsAsync.value;
+              final restricted = group != null &&
+                  group.settings.onlyAdminsCanMessage &&
+                  !group.admins.contains(currentUser.uid);
+              if (restricted) {
+                return SafeArea(
+                  top: false,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    color: AppColors.secondaryBackground,
+                    child: Text(
+                      'Only group admins can send messages',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.xsRegular.copyWith(color: AppColors.mutedText),
+                    ),
+                  ),
+                );
+              }
+              return MessageInput(
+                chatId: widget.groupId,
+                replyText: _replyingToMessage?.text,
+                onCancelReply: () {
+                  setState(() {
+                    _replyingToMessage = null;
+                  });
+                },
+                onSendText: _handleSendText,
+                onSendMedia: _handleSendMedia,
+              );
             },
-            onSendText: _handleSendText,
-            onSendMedia: _handleSendMedia,
           ),
         ],
       ),

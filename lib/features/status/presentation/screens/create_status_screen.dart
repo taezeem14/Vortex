@@ -68,7 +68,7 @@ class _CreateStatusScreenState extends ConsumerState<CreateStatusScreen> {
         maxWidth: 1080,
         maxHeight: 1920,
       );
-      if (pickedFile != null) {
+      if (pickedFile != null && mounted) {
         setState(() {
           _selectedImage = File(pickedFile.path);
           _isTextStory = false;
@@ -76,6 +76,9 @@ class _CreateStatusScreenState extends ConsumerState<CreateStatusScreen> {
       }
     } catch (e) {
       debugPrint('Error picking story image: $e');
+      if (mounted) {
+        context.showSnackBar('Could not select photo: $e', isError: true);
+      }
     }
   }
 
@@ -142,8 +145,13 @@ class _CreateStatusScreenState extends ConsumerState<CreateStatusScreen> {
                         ),
                       ),
                       child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(
+                            28,
+                            MediaQuery.of(context).padding.top + 64,
+                            28,
+                            MediaQuery.of(context).viewInsets.bottom + 90,
+                          ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -338,13 +346,19 @@ class _CreateStatusScreenState extends ConsumerState<CreateStatusScreen> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: CachedNetworkImage(
-                imageUrl: music.song.artworkUrl,
-                width: 42,
-                height: 42,
-                fit: BoxFit.cover,
-                errorWidget: (_, _, _) => const Icon(Icons.music_note, color: Colors.white),
-              ),
+              child: music.song.artworkUrl.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: music.song.artworkUrl,
+                      width: 42,
+                      height: 42,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, _, _) => const Icon(Icons.music_note, color: Colors.white),
+                    )
+                  : const SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: Icon(Icons.music_note, color: Colors.white),
+                    ),
             ),
             const SizedBox(width: 10),
             Flexible(

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/utils/image_utils.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../data/call_repository.dart';
 import '../../models/call_model.dart';
@@ -27,6 +28,7 @@ class IncomingCallScreen extends ConsumerStatefulWidget {
 class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   StreamSubscription? _callSub;
   bool _dismissed = false;
+  bool _missedNotificationSent = false;
   final AudioPlayer _ringPlayer = AudioPlayer();
 
   @override
@@ -35,8 +37,9 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     _playRingtone();
     _callSub = CallRepository().getCallDocStream(widget.call.callId).listen((callDoc) {
       if (callDoc == null || callDoc.status == 'ended' || callDoc.status == 'rejected') {
-        if (callDoc?.status == 'ended' && !_dismissed) {
-          _createMissedCallNotification();
+        if (callDoc?.status == 'ended' && !_dismissed && !_missedNotificationSent) {
+          _missedNotificationSent = true;
+          unawaited(_createMissedCallNotification());
         }
         _dismiss();
       }
@@ -47,12 +50,13 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     try {
       await _ringPlayer.setUrl('https://actions.google.com/sounds/v1/office/telephone_ring.ogg');
       await _ringPlayer.setLoopMode(LoopMode.one);
-      await _ringPlayer.play();
+      unawaited(_ringPlayer.play());
     } catch (_) {}
   }
 
   @override
   void dispose() {
+    unawaited(_ringPlayer.stop());
     _ringPlayer.dispose();
     _callSub?.cancel();
     super.dispose();
@@ -78,9 +82,14 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   void _dismiss() {
     if (_dismissed) return;
     _dismissed = true;
+    unawaited(_ringPlayer.stop());
     _callSub?.cancel();
     if (mounted) {
-      context.pop();
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/chats');
+      }
     }
   }
 
@@ -94,7 +103,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
             Positioned.fill(
               child: Opacity(
                 opacity: 0.25,
-                child: Image.network(
+                child: ImageUtils.buildUniversalImage(
                   widget.call.callerPhoto,
                   fit: BoxFit.cover,
                 ),
@@ -153,12 +162,17 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                       GestureDetector(
                         onTap: () async {
                           _dismissed = true;
+                          unawaited(_ringPlayer.stop());
                           _callSub?.cancel();
-                          final repo = CallRepository();
-                          await repo.rejectCall(widget.call.callId);
-                          await _createMissedCallNotification();
+                          try {
+                            await CallRepository().rejectCall(widget.call.callId);
+                          } catch (_) {}
                           if (!context.mounted) return;
-                          context.pop();
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/chats');
+                          }
                         },
                         child: Column(
                           children: [
@@ -176,6 +190,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                       GestureDetector(
                         onTap: () {
                           _dismissed = true;
+                          unawaited(_ringPlayer.stop());
                           _callSub?.cancel();
                           context.pushReplacement('/call/${widget.call.callId}?isIncoming=true');
                         },
@@ -184,7 +199,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                             CircleAvatar(
                               radius: 30,
                               backgroundColor: AppColors.primaryAccent,
-                              child: Icon(Icons.call, color: Colors.black, size: 28),
+                              child: Icon(Icons.call, color: Colors.white, size: 28),
                             ),
                             const SizedBox(height: 8),
                             Text('Accept', style: AppTextStyles.xsBold),

@@ -38,20 +38,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
   Timer? _debounceTimer;
 
   String _searchQuery = '';
+  int _searchSeq = 0;
   List<UserModel> _usersResult = [];
   List<PostModel> _postsResult = [];
   List<Song> _audioResult = [];
   bool _isSearching = false;
 
-  late final Box _recentSearchesBox;
+  Box? _recentSearchesBox;
   List<String> _recentSearches = [];
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
-    _recentSearchesBox = Hive.box('recent_searches');
-    _loadRecentSearches();
+    if (Hive.isBoxOpen('recent_searches')) {
+      _recentSearchesBox = Hive.box('recent_searches');
+      _loadRecentSearches();
+    }
   }
 
   @override
@@ -64,7 +67,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
   }
 
   void _loadRecentSearches() {
-    final list = _recentSearchesBox.get('queries', defaultValue: <dynamic>[]);
+    final list = _recentSearchesBox?.get('queries', defaultValue: <dynamic>[]) ?? <dynamic>[];
     setState(() => _recentSearches = List<String>.from(list));
   }
 
@@ -75,7 +78,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
     updated.remove(trimmed);
     updated.insert(0, trimmed);
     if (updated.length > 10) updated.removeLast();
-    _recentSearchesBox.put('queries', updated);
+    _recentSearchesBox?.put('queries', updated);
     setState(() => _recentSearches = updated);
   }
 
@@ -83,14 +86,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
     if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
     setState(() {
       _searchQuery = query;
-      if (query.isEmpty) {
+      if (query.trim().isEmpty) {
+        _searchSeq++;
         _usersResult = [];
         _postsResult = [];
         _audioResult = [];
         _isSearching = false;
       }
     });
-    if (query.isEmpty) return;
+    if (query.trim().isEmpty) return;
     setState(() => _isSearching = true);
     _debounceTimer = Timer(const Duration(milliseconds: 450), _performSearch);
   }
@@ -98,15 +102,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
   Future<void> _performSearch() async {
     final q = _searchQuery.trim();
     if (q.isEmpty) return;
+    final seq = ++_searchSeq;
     setState(() => _isSearching = true);
     try {
       final currentUid = ref.read(authStateProvider).value?.uid ?? '';
-      final results = await Future.wait([
-        ref.read(userRepositoryProvider).searchUsers(q),
-        ref.read(postRepositoryProvider).searchPosts(q),
-        CatalogService.searchOnline(q, limit: 15),
+      final results = await Future.wait<dynamic>([
+        ref.read(userRepositoryProvider).searchUsers(q).catchError((_) => <UserModel>[]),
+        ref.read(postRepositoryProvider).searchPosts(q).catchError((_) => <PostModel>[]),
+        CatalogService.searchOnline(q, limit: 15).catchError((_) => <Song>[]),
       ]);
-      if (mounted) {
+      if (mounted && seq == _searchSeq && _searchQuery.trim() == q) {
         setState(() {
           _usersResult = (results[0] as List<UserModel>).where((u) => u.uid != currentUid).toList();
           _postsResult = results[1] as List<PostModel>;
@@ -116,7 +121,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
       }
     } catch (e) {
       debugPrint('Search error: $e');
-      if (mounted) setState(() => _isSearching = false);
+      if (mounted && seq == _searchSeq) setState(() => _isSearching = false);
     }
   }
 
@@ -141,6 +146,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
             focusNode: _focusNode,
             onChanged: _onSearchChanged,
             onSubmitted: (val) {
+              _debounceTimer?.cancel();
               if (val.trim().isNotEmpty) {
                 _saveSearchQuery(val);
                 _performSearch();
@@ -188,77 +194,86 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
           blocks.add(posts.sublist(i, (i + 5 > posts.length) ? posts.length : i + 5));
         }
 
-        return RefreshIndicator(
-          onRefresh: () async => ref.invalidate(feedPostsProvider),
-          color: AppColors.primaryText,
-          child: ListView.builder(
-            padding: const EdgeInsets.only(top: 2, bottom: 20),
-            itemCount: blocks.length,
-            itemBuilder: (context, blockIndex) {
-              final chunk = blocks[blockIndex];
-              if (chunk.length < 5) {
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 1.5,
-                    mainAxisSpacing: 1.5,
-                  ),
-                  itemCount: chunk.length,
-                  itemBuilder: (_, idx) => _mosaicTile(chunk[idx]),
-                );
-              }
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final availableWidth = constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : MediaQuery.of(context).size.width;
+            final tileHeight = (availableWidth - 3) / 3;
+            final blockHeight = tileHeight * 2 + 1.5;
 
-              final tallOnRight = blockIndex % 2 == 0;
-              final tileHeight = (MediaQuery.of(context).size.width - 3) / 3;
-              final blockHeight = tileHeight * 2 + 1.5;
+            return RefreshIndicator(
+              onRefresh: () async => ref.invalidate(feedPostsProvider),
+              color: AppColors.primaryText,
+              child: ListView.builder(
+                padding: const EdgeInsets.only(top: 2, bottom: 20),
+                itemCount: blocks.length,
+                itemBuilder: (context, blockIndex) {
+                  final chunk = blocks[blockIndex];
+                  if (chunk.length < 5) {
+                    return GridView.builder(
+                      padding: EdgeInsets.zero,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        crossAxisSpacing: 1.5,
+                        mainAxisSpacing: 1.5,
+                      ),
+                      itemCount: chunk.length,
+                      itemBuilder: (_, idx) => _mosaicTile(chunk[idx]),
+                    );
+                  }
 
-              final smallGrid = Expanded(
-                flex: 2,
-                child: Column(
-                  children: [
-                    Expanded(
+                  final tallOnRight = blockIndex % 2 == 0;
+
+                  final smallGrid = Expanded(
+                    flex: 2,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(child: _mosaicTile(chunk[0])),
+                              const SizedBox(width: 1.5),
+                              Expanded(child: _mosaicTile(chunk[1])),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 1.5),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(child: _mosaicTile(chunk[2])),
+                              const SizedBox(width: 1.5),
+                              Expanded(child: _mosaicTile(chunk[3])),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  final tallTile = Expanded(
+                    flex: 1,
+                    child: _mosaicTile(chunk[4]),
+                  );
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 1.5),
+                    child: SizedBox(
+                      height: blockHeight,
                       child: Row(
-                        children: [
-                          Expanded(child: _mosaicTile(chunk[0])),
-                          const SizedBox(width: 1.5),
-                          Expanded(child: _mosaicTile(chunk[1])),
-                        ],
+                        children: tallOnRight
+                            ? [smallGrid, const SizedBox(width: 1.5), tallTile]
+                            : [tallTile, const SizedBox(width: 1.5), smallGrid],
                       ),
                     ),
-                    const SizedBox(height: 1.5),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Expanded(child: _mosaicTile(chunk[2])),
-                          const SizedBox(width: 1.5),
-                          Expanded(child: _mosaicTile(chunk[3])),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-
-              final tallTile = Expanded(
-                flex: 1,
-                child: _mosaicTile(chunk[4]),
-              );
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 1.5),
-                child: SizedBox(
-                  height: blockHeight,
-                  child: Row(
-                    children: tallOnRight
-                        ? [smallGrid, const SizedBox(width: 1.5), tallTile]
-                        : [tallTile, const SizedBox(width: 1.5), smallGrid],
-                  ),
-                ),
-              );
-            },
-          ),
+                  );
+                },
+              ),
+            );
+          },
         );
       },
       loading: () => Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.mutedText)),
@@ -279,7 +294,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
           Container(
             color: AppColors.secondaryBackground,
             child: hasMedia
-                ? ImageUtils.buildUniversalImage(post.mediaURLs.first, fit: BoxFit.cover)
+                ? ImageUtils.buildUniversalImage(
+                    post.mediaURLs.first,
+                    fit: BoxFit.cover,
+                    placeholder: (_, _) => Container(color: AppColors.secondaryBackground),
+                    errorWidget: (_, _, _) => Center(
+                      child: Icon(Icons.broken_image_outlined, color: AppColors.mutedText),
+                    ),
+                  )
                 : Center(child: Icon(Icons.article_outlined, color: AppColors.mutedText)),
           ),
           if (post.mediaURLs.length > 1)
@@ -379,18 +401,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
         return ListTile(
           leading: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: CachedNetworkImage(
-              imageUrl: song.artworkUrl,
-              width: 46,
-              height: 46,
-              fit: BoxFit.cover,
-              errorWidget: (_, _, _) => Container(
-                width: 46,
-                height: 46,
-                color: AppColors.elevatedSurface,
-                child: Icon(Icons.music_note, color: AppColors.mutedText),
-              ),
-            ),
+            child: song.artworkUrl.isNotEmpty
+                ? CachedNetworkImage(
+                    imageUrl: song.artworkUrl,
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, _, _) => Container(
+                      width: 46,
+                      height: 46,
+                      color: AppColors.elevatedSurface,
+                      child: Icon(Icons.music_note, color: AppColors.mutedText),
+                    ),
+                  )
+                : Container(
+                    width: 46,
+                    height: 46,
+                    color: AppColors.elevatedSurface,
+                    child: Icon(Icons.music_note, color: AppColors.mutedText),
+                  ),
           ),
           title: Text(song.title, style: AppTextStyles.smBold, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(song.artist, style: AppTextStyles.xsRegular, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -405,8 +434,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
   }
 
   Widget _buildPostsResults(bool hashtagsOnly) {
+    final normalizedTag = _searchQuery.trim().replaceFirst('#', '').toLowerCase();
     final filtered = hashtagsOnly
-        ? _postsResult.where((p) => p.tags.any((t) => t.toLowerCase().contains(_searchQuery.toLowerCase()))).toList()
+        ? _postsResult
+            .where((p) => p.tags.any((t) => t.toLowerCase().contains(normalizedTag)))
+            .toList()
         : _postsResult;
 
     if (filtered.isEmpty) {
@@ -452,7 +484,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
                 ),
               ),
               const SizedBox(height: 8),
-              PostCard(post: post),
+              PostCard(key: ValueKey(post.postId), post: post),
             ],
           ),
         ),

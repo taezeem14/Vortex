@@ -42,7 +42,6 @@ class NoteDetailSheet extends ConsumerStatefulWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => NoteDetailSheet(note: note, author: author, isMe: isMe),
     );
-    await AudioPreviewManager.instance.stop();
   }
 
   @override
@@ -54,6 +53,9 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
   final TextEditingController _replyController = TextEditingController();
   late final String _ctxId;
   bool _isSending = false;
+  bool _isLiking = false;
+  bool _isDeleting = false;
+  String? _replyError;
   late bool _likedOptimistic;
   late int _likesCount;
 
@@ -95,13 +97,27 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
 
   Future<void> _toggleLike() async {
     final currentUid = ref.read(authStateProvider).value?.uid;
-    if (currentUid == null) return;
+    if (currentUid == null || _isLiking) return;
     HapticFeedback.lightImpact();
+    final prevLiked = _likedOptimistic;
+    final prevCount = _likesCount;
     setState(() {
-      _likedOptimistic = !_likedOptimistic;
-      _likesCount += _likedOptimistic ? 1 : -1;
+      _isLiking = true;
+      _likedOptimistic = !prevLiked;
+      _likesCount = (prevCount + (_likedOptimistic ? 1 : -1)).clamp(0, 1 << 30);
     });
-    await ref.read(noteRepositoryProvider).toggleLikeNote(widget.note.authorId, currentUid);
+    try {
+      await ref.read(noteRepositoryProvider).toggleLikeNote(widget.note.authorId, currentUid);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _likedOptimistic = prevLiked;
+          _likesCount = prevCount;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isLiking = false);
+    }
   }
 
   Future<void> _sendReply() async {
@@ -109,7 +125,11 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
     final currentUid = ref.read(authStateProvider).value?.uid;
     if (text.isEmpty || currentUid == null || _isSending) return;
 
-    setState(() => _isSending = true);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _isSending = true;
+      _replyError = null;
+    });
     try {
       await ref.read(noteRepositoryProvider).replyToNoteAsDm(
             note: widget.note,
@@ -118,7 +138,7 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
           );
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(
             content: Text('Reply sent to @${widget.author.username}'),
             behavior: SnackBarBehavior.floating,
@@ -127,9 +147,7 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to reply: $e'), backgroundColor: AppColors.destructive),
-        );
+        setState(() => _replyError = 'Failed to send reply. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -141,12 +159,14 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
     final song = widget.note.toSong();
     final isPlaying = _audio.isPlayingContext(_ctxId);
     final isLoading = _audio.isLoadingContext(_ctxId);
+    final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
+    final showLyricsPanel = song != null && !keyboardOpen;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * (song != null ? 0.78 : 0.48),
+          maxHeight: MediaQuery.of(context).size.height * (showLyricsPanel ? 0.78 : 0.56),
         ),
         decoration: BoxDecoration(
           color: AppColors.secondaryBackground,
@@ -293,18 +313,20 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
                           ),
                         ),
                         IconButton(
-                          onPressed: () {
-                            if (isPlaying) {
-                              _audio.pause();
-                            } else {
-                              _audio.playSong(
-                                song,
-                                contextId: _ctxId,
-                                clipStartMs: widget.note.clipStartMs,
-                                clipDurationMs: widget.note.clipDurationMs,
-                              );
-                            }
-                          },
+                          onPressed: isLoading
+                              ? null
+                              : () {
+                                  if (isPlaying) {
+                                    _audio.pause();
+                                  } else {
+                                    _audio.playSong(
+                                      song,
+                                      contextId: _ctxId,
+                                      clipStartMs: widget.note.clipStartMs,
+                                      clipDurationMs: widget.note.clipDurationMs,
+                                    );
+                                  }
+                                },
                           icon: isLoading
                               ? SizedBox(
                                   width: 22,
@@ -326,19 +348,28 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
                     ),
                   ),
                 ),
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0A0A0A),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.borderDivider),
+                if (showLyricsPanel)
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A0A0A),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.borderDivider),
+                      ),
+                      child: SyncedLyricsView(song: song),
                     ),
-                    child: SyncedLyricsView(song: song),
+                  ),
+              ],
+              if (_replyError != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+                  child: Text(
+                    _replyError!,
+                    style: AppTextStyles.xsRegular.copyWith(color: AppColors.destructive),
                   ),
                 ),
-              ],
               // Own Note Controls OR Quick Reply Bar
               if (widget.isMe)
                 Padding(
@@ -361,12 +392,27 @@ class _NoteDetailSheetState extends ConsumerState<NoteDetailSheet> {
                         width: double.infinity,
                         height: 42,
                         child: TextButton(
-                          onPressed: () async {
-                            await ref.read(noteRepositoryProvider).deleteNote(widget.note.authorId);
-                            if (context.mounted) Navigator.pop(context);
-                          },
+                          onPressed: _isDeleting
+                              ? null
+                              : () async {
+                                  final navigator = Navigator.of(context);
+                                  setState(() => _isDeleting = true);
+                                  try {
+                                    await ref
+                                        .read(noteRepositoryProvider)
+                                        .deleteNote(widget.note.authorId);
+                                    if (mounted) navigator.pop();
+                                  } catch (_) {
+                                    if (mounted) {
+                                      setState(() {
+                                        _isDeleting = false;
+                                        _replyError = 'Failed to delete note';
+                                      });
+                                    }
+                                  }
+                                },
                           child: Text(
-                            'Delete note',
+                            _isDeleting ? 'Deleting...' : 'Delete note',
                             style: AppTextStyles.smBold.copyWith(color: AppColors.destructive),
                           ),
                         ),

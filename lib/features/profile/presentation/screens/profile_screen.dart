@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +49,9 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final AudioPreviewManager _audio = AudioPreviewManager.instance;
+  String? _activeSongCtxId;
+  bool _isFollowActionInFlight = false;
+  bool _isOpeningChat = false;
 
   @override
   void initState() {
@@ -62,6 +66,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
   @override
   void dispose() {
     _audio.removeListener(_onAudioChanged);
+    if (_activeSongCtxId != null && _audio.activeContextId == _activeSongCtxId) {
+      unawaited(_audio.stop());
+    }
     _tabController.dispose();
     super.dispose();
   }
@@ -189,7 +196,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     final postsAsync = ref.watch(userPostsProvider(targetUid));
     final reelsAsync = ref.watch(userReelsProvider(targetUid));
     final likedPostsAsync = ref.watch(likedPostsProvider(targetUid));
-    final savedPostsAsync = ref.watch(userBookmarkedPostsProvider(currentUid ?? ''));
+    final savedPostsAsync = (currentUid != null && targetUid == currentUid)
+        ? ref.watch(userBookmarkedPostsProvider(currentUid))
+        : const AsyncValue<List<PostModel>>.data([]);
     final userNote = ref.watch(userNoteProvider(targetUid)).value;
 
     return Scaffold(
@@ -216,7 +225,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                 leading: widget.userId != null
                     ? IconButton(
                         icon: Icon(PhosphorIcons.caretLeft(), color: AppColors.primaryText),
-                        onPressed: () => context.pop(),
+                        onPressed: () {
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/feed');
+                          }
+                        },
                       )
                     : null,
                 title: Row(
@@ -393,10 +408,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                         children: [
                           Row(
                             children: [
-                              Text(user.displayName, style: AppTextStyles.smBold.copyWith(fontSize: 14)),
+                              Flexible(
+                                child: Text(
+                                  user.displayName,
+                                  style: AppTextStyles.smBold.copyWith(fontSize: 14),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                               if (user.pronouns != null && user.pronouns!.isNotEmpty) ...[
                                 const SizedBox(width: 6),
-                                Text(user.pronouns!, style: AppTextStyles.xsRegular),
+                                Flexible(
+                                  child: Text(
+                                    user.pronouns!,
+                                    style: AppTextStyles.xsRegular,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ],
                           ),
@@ -408,11 +435,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                             const SizedBox(height: 3),
                             Row(
                               children: [
-                                Icon(PhosphorIcons.linkSimple(), size: 13, color: const Color(0xFFE0F1FF)),
+                                Icon(
+                                  PhosphorIcons.linkSimple(),
+                                  size: 13,
+                                  color: AppColors.isDark ? const Color(0xFFE0F1FF) : const Color(0xFF00376B),
+                                ),
                                 const SizedBox(width: 4),
-                                Text(
-                                  user.website!,
-                                  style: AppTextStyles.xsBold.copyWith(color: const Color(0xFFE0F1FF)),
+                                Expanded(
+                                  child: Text(
+                                    user.website!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.xsBold.copyWith(
+                                      color: AppColors.isDark ? const Color(0xFFE0F1FF) : const Color(0xFF00376B),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -466,6 +503,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                                 ),
                                 GestureDetector(
                                   onTap: () {
+                                    _activeSongCtxId = songCtxId;
                                     _audio.playSong(
                                       profileSong,
                                       contextId: songCtxId,
@@ -529,12 +567,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: _igActionButton(
-                                      label: 'Message',
+                                      label: _isOpeningChat ? 'Opening...' : 'Message',
                                       onTap: () async {
-                                        final chat = await ref
-                                            .read(chatRepositoryProvider)
-                                            .createDirectChat(currentUid, user.uid);
-                                        if (context.mounted) context.push('/chat/${chat.chatId}');
+                                        if (_isOpeningChat) return;
+                                        setState(() => _isOpeningChat = true);
+                                        try {
+                                          final chat = await ref
+                                              .read(chatRepositoryProvider)
+                                              .createDirectChat(currentUid, user.uid);
+                                          if (context.mounted) context.push('/chat/${chat.chatId}');
+                                        } catch (e) {
+                                          if (context.mounted) {
+                                            context.showSnackBar('Could not open chat: $e', isError: true);
+                                          }
+                                        } finally {
+                                          if (mounted) setState(() => _isOpeningChat = false);
+                                        }
                                       },
                                     ),
                                   ),
@@ -633,7 +681,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                           (context, idx) {
                             final reel = reels[idx];
                             return GestureDetector(
-                              onTap: () => context.go('/reels'),
+                              onTap: () => context.go('/reels?reelId=${Uri.encodeComponent(reel.reelId)}'),
                               child: Container(
                                 color: AppColors.secondaryBackground,
                                 child: Stack(
@@ -751,24 +799,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     final isFollowing = targetUser.followers.contains(currentUid);
     return GestureDetector(
       onTap: () async {
-        if (isFollowing) {
-          await ref.read(userRepositoryProvider).unfollowUser(currentUid, targetUser.uid);
-        } else {
-          await ref.read(userRepositoryProvider).followUser(currentUid, targetUser.uid);
+        if (_isFollowActionInFlight) return;
+        setState(() => _isFollowActionInFlight = true);
+        try {
+          if (isFollowing) {
+            await ref.read(userRepositoryProvider).unfollowUser(currentUid, targetUser.uid);
+          } else {
+            await ref.read(userRepositoryProvider).followUser(currentUid, targetUser.uid);
+          }
+        } catch (e) {
+          if (mounted) {
+            context.showSnackBar('Could not update follow status: $e', isError: true);
+          }
+        } finally {
+          if (mounted) setState(() => _isFollowActionInFlight = false);
         }
       },
-      child: Container(
-        height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: isFollowing ? AppColors.elevatedSurface : AppColors.instagramBlue,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          isFollowing ? 'Following' : 'Follow',
-          style: AppTextStyles.smBold.copyWith(
-            fontSize: 13.5,
-            color: isFollowing ? AppColors.primaryText : Colors.white,
+      child: Opacity(
+        opacity: _isFollowActionInFlight ? 0.6 : 1.0,
+        child: Container(
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isFollowing ? AppColors.elevatedSurface : AppColors.instagramBlue,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            isFollowing ? 'Following' : 'Follow',
+            style: AppTextStyles.smBold.copyWith(
+              fontSize: 13.5,
+              color: isFollowing ? AppColors.primaryText : Colors.white,
+            ),
           ),
         ),
       ),

@@ -70,7 +70,7 @@ class CatalogService {
 
   static bool _isValidMusicTrack(Song song) {
     final secs = song.duration.inSeconds;
-    if (secs > 0 && (secs < 20 || secs > 600)) return false;
+    if (secs <= 0 || secs < 20 || secs > 600) return false;
     final lowerTitle = song.title.toLowerCase();
     const spamTerms = [
       '10 hour', '1 hour', '2 hour', 'full album', 'full playlist',
@@ -131,7 +131,7 @@ class CatalogService {
           }
           final rawArtwork = item['artworkUrl100'] as String? ?? '';
           final hdArtwork = rawArtwork.replaceAll('100x100bb', '600x600bb');
-          final durationMs = item['trackTimeMillis'] as int? ?? 180000;
+          final durationMs = (item['trackTimeMillis'] as num?)?.toInt() ?? 180000;
           songs.add(
             Song(
               id: 'itunes_${trackId ?? songs.length}',
@@ -139,7 +139,9 @@ class CatalogService {
               artist: artistName,
               duration: Duration(milliseconds: durationMs),
               artworkUrl: hdArtwork,
-              streamUrl: item['previewUrl'] as String? ?? '',
+              // Leave streamUrl empty so StreamResolverService resolves full YouTube audio
+              // matching the full song duration (instead of Apple's 30s preview).
+              streamUrl: '',
               source: 'itunes',
             ),
           );

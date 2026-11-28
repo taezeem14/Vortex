@@ -22,7 +22,7 @@ class GroupInfoSheet extends ConsumerWidget {
   });
 
   void _copyInviteLink(BuildContext context, String hash) {
-    final link = 'https://antigravity.app/join/$hash';
+    final link = 'https://vortex.app/join/$hash';
     Clipboard.setData(ClipboardData(text: link));
     context.showSnackBar('Invite link copied to clipboard!');
   }
@@ -35,32 +35,44 @@ class GroupInfoSheet extends ConsumerWidget {
 
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogCtx) {
         return AlertDialog(
           backgroundColor: AppColors.elevatedSurface,
-          title: const Text('Manage Member'),
-          content: const Text('Perform admin actions on this user.'),
+          title: Text('Manage Member', style: AppTextStyles.mdBold),
+          content: Text('Perform admin actions on this user.', style: AppTextStyles.smRegular),
           actions: [
             TextButton(
               onPressed: () async {
-                Navigator.pop(context);
-                await ref.read(groupRepositoryProvider).toggleAdminStatus(
-                      group.groupId,
-                      memberUid,
-                      !isTargetAdmin,
-                    );
+                Navigator.pop(dialogCtx);
+                try {
+                  await ref.read(groupRepositoryProvider).toggleAdminStatus(
+                        group.groupId,
+                        memberUid,
+                        !isTargetAdmin,
+                      );
+                } catch (e) {
+                  if (context.mounted) {
+                    context.showSnackBar('Failed to update admin status: $e', isError: true);
+                  }
+                }
               },
               child: Text(isTargetAdmin ? 'Dismiss as Admin' : 'Make Group Admin'),
             ),
             TextButton(
               onPressed: () async {
-                Navigator.pop(context);
-                await ref.read(groupRepositoryProvider).removeMember(group.groupId, memberUid);
+                Navigator.pop(dialogCtx);
+                try {
+                  await ref.read(groupRepositoryProvider).removeMember(group.groupId, memberUid);
+                } catch (e) {
+                  if (context.mounted) {
+                    context.showSnackBar('Failed to remove member: $e', isError: true);
+                  }
+                }
               },
               child: Text('Remove from Group', style: TextStyle(color: AppColors.destructive)),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(dialogCtx),
               child: const Text('Cancel'),
             ),
           ],
@@ -69,15 +81,40 @@ class GroupInfoSheet extends ConsumerWidget {
     );
   }
 
+  Widget _fallbackScaffold(BuildContext context, Widget body) {
+    return Scaffold(
+      backgroundColor: AppColors.primaryBackground,
+      appBar: AppBar(
+        backgroundColor: AppColors.secondaryBackground,
+        leading: IconButton(
+          icon: Icon(PhosphorIcons.caretLeft(), color: AppColors.primaryText),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/chats');
+            }
+          },
+        ),
+        title: Text('Group Info', style: AppTextStyles.mdBold),
+      ),
+      body: body,
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groupAsync = ref.watch(groupDetailsProvider(groupId));
     final currentUser = ref.watch(authStateProvider).value;
-    if (currentUser == null) return const SizedBox.shrink();
+    if (currentUser == null) {
+      return _fallbackScaffold(context, Center(child: Text('Not signed in', style: AppTextStyles.smMuted)));
+    }
 
     return groupAsync.when(
       data: (group) {
-        if (group == null) return const Center(child: Text('Group not found'));
+        if (group == null) {
+          return _fallbackScaffold(context, Center(child: Text('Group not found', style: AppTextStyles.smMuted)));
+        }
 
         final isAdmin = group.admins.contains(currentUser.uid);
 
@@ -128,7 +165,7 @@ class GroupInfoSheet extends ConsumerWidget {
                   tileColor: AppColors.secondaryBackground,
                   leading: Icon(PhosphorIcons.link(), color: AppColors.secondaryAccent),
                   title: Text(
-                    'antigravity.app/join/${group.inviteLink}',
+                    'vortex.app/join/${group.inviteLink}',
                     style: AppTextStyles.smRegular,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -226,9 +263,15 @@ class GroupInfoSheet extends ConsumerWidget {
                   leading: Icon(Icons.exit_to_app, color: AppColors.destructive),
                   title: Text('Leave Group', style: TextStyle(color: AppColors.destructive, fontWeight: FontWeight.bold)),
                   onTap: () async {
-                    await ref.read(groupRepositoryProvider).removeMember(group.groupId, currentUser.uid);
-                    if (context.mounted) {
-                      context.go('/chats');
+                    try {
+                      await ref.read(groupRepositoryProvider).removeMember(group.groupId, currentUser.uid);
+                      if (context.mounted) {
+                        context.go('/chats');
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        context.showSnackBar('Could not leave group: $e', isError: true);
+                      }
                     }
                   },
                 ),
@@ -238,8 +281,8 @@ class GroupInfoSheet extends ConsumerWidget {
           ),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(child: Text('Error: $err')),
+      loading: () => _fallbackScaffold(context, const Center(child: CircularProgressIndicator())),
+      error: (err, _) => _fallbackScaffold(context, Center(child: Text('Error: $err', style: AppTextStyles.smMuted))),
     );
   }
 }

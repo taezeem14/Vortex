@@ -10,6 +10,10 @@ class ChatRepository {
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   Stream<List<ChatModel>> getChatsStream(String uid) async* {
+    if (uid.isEmpty) {
+      yield const [];
+      return;
+    }
     final cached = OfflineCacheService.getCachedChats();
     if (cached.isNotEmpty) {
       yield cached;
@@ -30,31 +34,47 @@ class ChatRepository {
     }
   }
 
+  /// Creates or returns the existing direct chat between two users without requiring
+  /// a composite index and without creating duplicate rooms under concurrent taps.
   Future<ChatModel> createDirectChat(String currentUid, String recipientUid) async {
+    final ids = [currentUid, recipientUid]..sort();
+    final deterministicId = 'dm_${ids[0]}_${ids[1]}';
+    final deterministicRef = _firestore.collection(FirestoreCollections.chats).doc(deterministicId);
+
+    // 1. Check deterministic ID first.
+    final directSnap = await deterministicRef.get();
+    if (directSnap.exists && directSnap.data() != null) {
+      return ChatModel.fromJson(directSnap.data()!);
+    }
+
+    // 2. Check existing legacy direct chats (single-field arrayContains index — zero composite index needed).
     final query = await _firestore
         .collection(FirestoreCollections.chats)
-        .where('type', isEqualTo: 'direct')
         .where('participants', arrayContains: currentUid)
         .get();
 
-    for (var doc in query.docs) {
+    for (final doc in query.docs) {
       final chat = ChatModel.fromJson(doc.data());
-      if (chat.participants.contains(recipientUid)) {
+      if (chat.type == 'direct' &&
+          chat.participants.contains(recipientUid) &&
+          (currentUid == recipientUid || chat.participants.length == 2)) {
         return chat;
       }
     }
 
-    final docRef = _firestore.collection(FirestoreCollections.chats).doc();
+    // 3. Create deterministically so concurrent replies/messages converge on one room.
+    final participants = currentUid == recipientUid ? [currentUid] : [currentUid, recipientUid];
+    final unread = <String, int>{for (final uid in participants) uid: 0};
     final newChat = ChatModel(
-      chatId: docRef.id,
+      chatId: deterministicId,
       type: 'direct',
-      participants: [currentUid, recipientUid],
-      unreadCount: {currentUid: 0, recipientUid: 0},
+      participants: participants,
+      unreadCount: unread,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
 
-    await docRef.set(newChat.toJson());
+    await deterministicRef.set(newChat.toJson());
     return newChat;
   }
 
@@ -64,8 +84,8 @@ class ChatRepository {
     required String creatorUid,
   }) async {
     final docRef = _firestore.collection(FirestoreCollections.chats).doc();
-    final participants = [creatorUid, ...members];
-    final unread = <String, int>{for (var uid in participants) uid: 0};
+    final participants = <String>{creatorUid, ...members}.toList();
+    final unread = <String, int>{for (final uid in participants) uid: 0};
 
     final newChat = ChatModel(
       chatId: docRef.id,
@@ -81,9 +101,12 @@ class ChatRepository {
   }
 
   Future<void> markChatAsRead(String chatId, String currentUid) async {
-    await _firestore.collection(FirestoreCollections.chats).doc(chatId).update({
-      'unreadCount.$currentUid': 0,
-    });
+    if (chatId.isEmpty || currentUid.isEmpty) return;
+    try {
+      await _firestore.collection(FirestoreCollections.chats).doc(chatId).update({
+        'unreadCount.$currentUid': 0,
+      });
+    } catch (_) {}
   }
 
   Future<void> updateChatTheme(String chatId, String themeKey) async {
@@ -93,20 +116,28 @@ class ChatRepository {
   }
 
   Stream<Map<String, bool>> getTypingStream(String chatId) {
+    if (chatId.isEmpty) return Stream.value(const {});
     return _firestore
         .collection(FirestoreCollections.typing)
         .doc(chatId)
         .snapshots()
         .map((doc) {
-      if (!doc.exists || doc.data() == null) return {};
-      return Map<String, bool>.from(doc.data()!);
+      if (!doc.exists || doc.data() == null) return <String, bool>{};
+      final out = <String, bool>{};
+      doc.data()!.forEach((k, v) {
+        if (v is bool) out[k] = v;
+      });
+      return out;
     });
   }
 
   Future<void> setTypingState(String chatId, String uid, bool isTyping) async {
-    await _firestore
-        .collection(FirestoreCollections.typing)
-        .doc(chatId)
-        .set({uid: isTyping}, SetOptions(merge: true));
+    if (chatId.isEmpty || uid.isEmpty) return;
+    try {
+      await _firestore
+          .collection(FirestoreCollections.typing)
+          .doc(chatId)
+          .set({uid: isTyping}, SetOptions(merge: true));
+    } catch (_) {}
   }
 }

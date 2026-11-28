@@ -177,15 +177,26 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
   Future<void> _handleSendMusic(SelectedMusicClip clip) async {
     final currentUser = ref.read(authStateProvider).value;
     if (currentUser == null) return;
+    final replyToId = _replyingToMessage?.messageId;
+    setState(() => _replyingToMessage = null);
 
-    await ref.read(messageRepositoryProvider).sendMessage(
-          chatId: widget.chatId,
-          senderId: currentUser.uid,
-          text: '🎵 ${clip.song.title} • ${clip.song.artist}',
-          mediaURL: jsonEncode(clip.toMap()),
-          mediaType: 'music',
+    try {
+      await ref.read(messageRepositoryProvider).sendMessage(
+            chatId: widget.chatId,
+            senderId: currentUser.uid,
+            text: '🎵 ${clip.song.title} • ${clip.song.artist}',
+            mediaURL: jsonEncode(clip.toMap()),
+            mediaType: 'music',
+            replyTo: replyToId,
+          );
+      _scrollToBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to send music: $e'), backgroundColor: AppColors.destructive),
         );
-    _scrollToBottom();
+      }
+    }
   }
 
   Future<void> _handleSendMedia(File file, String type) async {
@@ -216,11 +227,11 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
     try {
       File fileToUpload = type == 'image' ? await _compressImage(file) : file;
-      setState(() => _uploadProgress = 0.45);
+      if (mounted) setState(() => _uploadProgress = 0.45);
       final storagePath =
           'chats/${widget.chatId}/media/${DateTime.now().millisecondsSinceEpoch}_${fileToUpload.path.split(Platform.pathSeparator).last}';
       final downloadUrl = await ref.read(messageRepositoryProvider).uploadMedia(fileToUpload, storagePath);
-      setState(() => _uploadProgress = 0.9);
+      if (mounted) setState(() => _uploadProgress = 0.9);
       await ref.read(messageRepositoryProvider).sendMessage(
             chatId: widget.chatId,
             senderId: currentUser.uid,
@@ -397,8 +408,13 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: AppColors.elevatedSurface,
-                  backgroundImage: group.photoURL != null ? NetworkImage(group.photoURL!) : null,
-                  child: group.photoURL == null
+                  backgroundImage: (group.photoURL != null && group.photoURL!.isNotEmpty)
+                      ? NetworkImage(group.photoURL!)
+                      : null,
+                  onBackgroundImageError: (group.photoURL != null && group.photoURL!.isNotEmpty)
+                      ? (_, _) {}
+                      : null,
+                  child: (group.photoURL == null || group.photoURL!.isEmpty)
                       ? Icon(PhosphorIcons.users(), color: AppColors.primaryText, size: 18)
                       : null,
                 ),
@@ -444,7 +460,7 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
             ),
           ),
           GestureDetector(
-            onTap: () => ref.read(messageRepositoryProvider).unpinMessage(widget.chatId),
+            onTap: () => ref.read(messageRepositoryProvider).unpinMessage(widget.chatId, pinned.messageId),
             child: Icon(PhosphorIcons.x(), size: 16, color: AppColors.mutedText),
           ),
         ],
@@ -467,6 +483,15 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     );
     final themeKey = currentChat?.themeKey ?? 'default';
 
+    // Clear incoming unread count while user is actively viewing this chat.
+    if (currentChat != null && (currentChat.unreadCount[currentUser.uid] ?? 0) > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(chatRepositoryProvider).markChatAsRead(widget.chatId, currentUser.uid);
+        }
+      });
+    }
+
     return Scaffold(
       backgroundColor: AppColors.primaryBackground,
       appBar: AppBar(
@@ -474,7 +499,13 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(PhosphorIcons.caretLeft(), color: AppColors.primaryText),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/chats');
+            }
+          },
         ),
         titleSpacing: 0,
         title: currentChat != null ? _buildHeader(currentChat, currentUser.uid) : const Text('Direct'),
@@ -518,16 +549,20 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
           Expanded(
             child: messagesAsync.when(
               data: (liveMessages) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-                  final before = _optimisticMessages.length;
-                  _optimisticMessages.removeWhere(
-                    (opt) => liveMessages.any((msg) => msg.messageId == opt.messageId),
-                  );
-                  if (_optimisticMessages.length != before) setState(() {});
-                });
+                final liveIds = liveMessages.map((m) => m.messageId).toSet();
+                if (_optimisticMessages.any((opt) => liveIds.contains(opt.messageId))) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    setState(() {
+                      _optimisticMessages.removeWhere((opt) => liveIds.contains(opt.messageId));
+                    });
+                  });
+                }
 
-                final messages = [...liveMessages, ..._optimisticMessages];
+                final messages = [
+                  ...liveMessages,
+                  ..._optimisticMessages.where((opt) => !liveIds.contains(opt.messageId)),
+                ];
                 if (messages.length > _previousMessageCount) {
                   WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
                 }
@@ -565,7 +600,7 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
                         themeKey: themeKey,
                         onSwipeToReply: () => setState(() => _replyingToMessage = msg),
                         onPin: () => ref.read(messageRepositoryProvider).pinMessage(widget.chatId, msg),
-                        onUnpin: () => ref.read(messageRepositoryProvider).unpinMessage(widget.chatId),
+                        onUnpin: () => ref.read(messageRepositoryProvider).unpinMessage(widget.chatId, msg.messageId),
                         onReactionSelected: (emoji) {
                           ref.read(messageRepositoryProvider).addMessageReaction(
                                 chatId: widget.chatId,
@@ -636,7 +671,11 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
           ),
           MessageInput(
             chatId: widget.chatId,
-            replyText: _replyingToMessage?.text,
+            replyText: _replyingToMessage == null
+                ? null
+                : (_replyingToMessage!.text?.isNotEmpty == true
+                    ? _replyingToMessage!.text
+                    : '[${_replyingToMessage!.mediaType ?? 'Media'}]'),
             onCancelReply: () => setState(() => _replyingToMessage = null),
             onSendText: _handleSendText,
             onSendMedia: _handleSendMedia,

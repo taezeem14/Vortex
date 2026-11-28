@@ -22,7 +22,7 @@ class ChooseUsernameScreen extends ConsumerStatefulWidget {
 class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
-  
+
   bool _isLoading = false;
   bool _isChecking = false;
   bool _isUnique = false;
@@ -38,7 +38,7 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
 
   void _onUsernameChanged(String val) {
     if (_debounce?.isActive ?? false) _debounce!.cancel();
-    
+
     final cleanVal = val.trim().toLowerCase();
     if (cleanVal.isEmpty) {
       setState(() {
@@ -58,10 +58,19 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
       return;
     }
 
-    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(cleanVal)) {
+    if (cleanVal.length > 24) {
       setState(() {
         _isUnique = false;
-        _errorText = 'Only lowercase letters, numbers, and underscores';
+        _errorText = 'Must be 24 characters or less';
+        _isChecking = false;
+      });
+      return;
+    }
+
+    if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(cleanVal)) {
+      setState(() {
+        _isUnique = false;
+        _errorText = 'Only lowercase letters, numbers, dots, and underscores';
         _isChecking = false;
       });
       return;
@@ -73,57 +82,83 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
       _isUnique = false;
     });
 
-    _debounce = Timer(const Duration(milliseconds: 500), () async {
+    _debounce = Timer(const Duration(milliseconds: 450), () async {
+      final currentUid = ref.read(authStateProvider).value?.uid;
       try {
         final query = await FirebaseFirestore.instance
             .collection('users')
             .where('username', isEqualTo: cleanVal)
-            .limit(1)
+            .limit(2)
             .get();
-        
-        if (mounted) {
-          setState(() {
-            _isChecking = false;
-            if (query.docs.isEmpty) {
-              _isUnique = true;
-              _errorText = null;
-            } else {
-              _isUnique = false;
-              _errorText = 'Username is already taken';
-            }
-          });
+
+        // Guard against stale async responses after the user kept typing.
+        if (!mounted || _usernameController.text.trim().toLowerCase() != cleanVal) {
+          return;
         }
+
+        final isAvailable = query.docs.every((d) => d.id == currentUid);
+        setState(() {
+          _isChecking = false;
+          _isUnique = isAvailable;
+          _errorText = isAvailable ? null : 'Username is already taken';
+        });
       } catch (e) {
-        if (mounted) {
-          setState(() {
-            _isChecking = false;
-            _isUnique = false;
-            _errorText = 'Error checking uniqueness';
-          });
+        if (!mounted || _usernameController.text.trim().toLowerCase() != cleanVal) {
+          return;
         }
+        setState(() {
+          _isChecking = false;
+          _isUnique = false;
+          _errorText = 'Error checking uniqueness';
+        });
       }
     });
   }
 
   Future<void> _handleSubmit() async {
-    if (!_formKey.currentState!.validate() || !_isUnique) return;
+    if (!_formKey.currentState!.validate() || !_isUnique || _isChecking) return;
 
     final currentUser = ref.read(authStateProvider).value;
     if (currentUser == null) return;
 
+    final username = _usernameController.text.trim().toLowerCase();
+    if (username.length < 3 ||
+        username.length > 24 ||
+        !RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
+      setState(() {
+        _isUnique = false;
+        _errorText = 'Invalid username format';
+      });
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     try {
-      final username = _usernameController.text.trim().toLowerCase();
+      // Re-verify uniqueness immediately before saving.
+      final verify = await FirebaseFirestore.instance
+          .collection('users')
+          .where('username', isEqualTo: username)
+          .limit(2)
+          .get();
+      if (!verify.docs.every((d) => d.id == currentUser.uid)) {
+        if (mounted) {
+          setState(() {
+            _isUnique = false;
+            _errorText = 'Username was just taken. Try another.';
+          });
+        }
+        return;
+      }
+
       await FirebaseFirestore.instance
           .collection('users')
           .doc(currentUser.uid)
-          .update({
+          .set({
         'username': username,
         'hasSetupUsername': true,
-      });
+      }, SetOptions(merge: true));
 
-      // Force refresh of the current user document stream
       ref.invalidate(currentUserDocProvider);
       ref.read(usernameSetupCompletedProvider.notifier).setCompleted(true);
 
@@ -189,7 +224,7 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
                               width: 20,
                               height: 20,
                               child: Padding(
-                                padding: EdgeInsets.all(12.0),
+                                padding: const EdgeInsets.all(12.0),
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),
@@ -197,13 +232,16 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
                               ),
                             )
                           : (_isUnique
-                              ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryAccent)
+                              ? Icon(
+                                  PhosphorIcons.checkCircle(PhosphorIconsStyle.fill),
+                                  color: AppColors.primaryAccent,
+                                )
                               : null),
                     ),
                     const SizedBox(height: 32),
                     AppButton(
                       text: 'Complete Setup',
-                      onPressed: _isUnique ? _handleSubmit : null,
+                      onPressed: (_isUnique && !_isChecking) ? _handleSubmit : null,
                     ),
                   ],
                 ),

@@ -29,6 +29,17 @@ service firebase.storage {
     match /chats/{chatId}/media/{allPaths=**} {
       allow read, write: if isAuthenticated();
     }
+
+    // Group Media uploads
+    match /groups/{groupId}/media/{allPaths=**} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // Voice Message uploads
+    match /voice_messages/{userId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && request.auth.uid == userId;
+    }
     
     // Status uploads
     match /status/{statusId}/{allPaths=**} {

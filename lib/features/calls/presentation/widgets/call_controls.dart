@@ -81,9 +81,7 @@ class CallControls extends StatelessWidget {
       child: IconButton(
         icon: Icon(
           icon,
-          color: color == AppColors.primaryAccent || color == AppColors.destructive
-              ? Colors.black
-              : Colors.white,
+          color: Colors.white,
           size: 22,
         ),
         onPressed: onPressed,

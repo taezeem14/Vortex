@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,14 +8,23 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../../../auth/providers/auth_providers.dart';
 import '../../../chats/providers/chat_providers.dart';
+import '../../../music/services/audio_preview_manager.dart';
 
-/// Exact Instagram Bottom Navigation Bar:
-/// Home | Explore | Create (+) | Reels | Messages (with unread badge) | Profile
-/// Wait: Instagram's classic 5-icon bar has Home, Search, Reels, Messages (or Create +), Profile!
-/// We use Instagram's 2025-2026 5-tab bar: Home | Reels | Messages (DM + Notes) | Search | Profile
-/// OR classic Home | Search | Create (+) | Reels | Profile with DM icon in Feed AppBar!
-/// Let's use the exact classic Instagram 5-icon bar: Home | Explore | Reels | Messages | Profile
-/// AND Create (+) in Feed/Profile AppBars so ALL 5 core destinations (including Messages + Notes) are 1 tap away!
+class ActiveTabIndexNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void setIndex(int index) {
+    if (state != index) state = index;
+  }
+}
+
+final activeTabIndexProvider = NotifierProvider<ActiveTabIndexNotifier, int>(
+  ActiveTabIndexNotifier.new,
+);
+
+/// Exact Instagram 5-tab Bottom Navigation Bar:
+/// Home | Explore | Reels | Messages (with unread badge) | Profile
 class HomeScreen extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -25,7 +33,11 @@ class HomeScreen extends ConsumerWidget {
     required this.navigationShell,
   });
 
-  void _onBranchTap(int branchIndex) {
+  void _onBranchTap(WidgetRef ref, int branchIndex) {
+    if (branchIndex != navigationShell.currentIndex) {
+      AudioPreviewManager.instance.stop();
+    }
+    ref.read(activeTabIndexProvider.notifier).setIndex(branchIndex);
     navigationShell.goBranch(
       branchIndex,
       initialLocation: branchIndex == navigationShell.currentIndex,
@@ -121,31 +133,23 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  void _autoMigrateUsername(String uid) {
-    FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .update({'hasSetupUsername': true})
-        .catchError((_) {});
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWeb = context.isWeb;
     final currentUserDoc = ref.watch(currentUserDocProvider).value;
     final setupCompletedLocal = ref.watch(usernameSetupCompletedProvider);
 
-    if (currentUserDoc != null && currentUserDoc.isBanned) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await ref.read(authRepositoryProvider).signOut();
+    // Keep activeTabIndexProvider synchronized with GoRouter branch switches (e.g., context.go('/chats')).
+    if (ref.read(activeTabIndexProvider) != navigationShell.currentIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref.read(activeTabIndexProvider.notifier).setIndex(navigationShell.currentIndex);
+      });
+    }
+
+    if (currentUserDoc != null && !currentUserDoc.hasSetupUsername && !setupCompletedLocal) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
-          context.go('/login');
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Your account has been suspended by an administrator.'),
-              backgroundColor: Color(0xFFED4956),
-            ),
-          );
+          context.go('/choose-username');
         }
       });
       return Scaffold(
@@ -156,33 +160,11 @@ class HomeScreen extends ConsumerWidget {
       );
     }
 
-    if (currentUserDoc != null && !currentUserDoc.hasSetupUsername && !setupCompletedLocal) {
-      final createdAt = currentUserDoc.createdAt;
-      final isRecentlyCreated =
-          createdAt != null && DateTime.now().difference(createdAt).inMinutes < 5;
-
-      if (isRecentlyCreated) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          context.go('/choose-username');
-        });
-        return Scaffold(
-          backgroundColor: AppColors.primaryBackground,
-          body: Center(
-            child: CircularProgressIndicator(color: AppColors.primaryAccent),
-          ),
-        );
-      } else {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _autoMigrateUsername(currentUserDoc.uid);
-        });
-      }
-    }
-
     return Scaffold(
       backgroundColor: AppColors.primaryBackground,
       body: Row(
         children: [
-          if (isWeb) _buildWebSidebar(context),
+          if (isWeb) _buildWebSidebar(context, ref),
           Expanded(
             child: Center(
               child: Container(
@@ -238,7 +220,7 @@ class HomeScreen extends ConsumerWidget {
                 icon: PhosphorIcons.house(),
                 activeIcon: PhosphorIcons.house(PhosphorIconsStyle.fill),
                 color: iconColor,
-                onTap: () => _onBranchTap(0),
+                onTap: () => _onBranchTap(ref, 0),
               ),
               // 1: Explore / Search
               _navIconButton(
@@ -246,7 +228,7 @@ class HomeScreen extends ConsumerWidget {
                 icon: PhosphorIcons.magnifyingGlass(),
                 activeIcon: PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.bold),
                 color: iconColor,
-                onTap: () => _onBranchTap(1),
+                onTap: () => _onBranchTap(ref, 1),
               ),
               // 2: Reels
               _navIconButton(
@@ -254,11 +236,11 @@ class HomeScreen extends ConsumerWidget {
                 icon: PhosphorIcons.filmReel(),
                 activeIcon: PhosphorIcons.filmReel(PhosphorIconsStyle.fill),
                 color: iconColor,
-                onTap: () => _onBranchTap(2),
+                onTap: () => _onBranchTap(ref, 2),
               ),
               // 3: Messages + Notes (Instagram Paper Plane / Messenger)
               GestureDetector(
-                onTap: () => _onBranchTap(3),
+                onTap: () => _onBranchTap(ref, 3),
                 behavior: HitTestBehavior.opaque,
                 child: SizedBox(
                   width: 56,
@@ -301,7 +283,7 @@ class HomeScreen extends ConsumerWidget {
               ),
               // 4: Profile Avatar
               GestureDetector(
-                onTap: () => _onBranchTap(4),
+                onTap: () => _onBranchTap(ref, 4),
                 behavior: HitTestBehavior.opaque,
                 child: SizedBox(
                   width: 56,
@@ -323,6 +305,7 @@ class HomeScreen extends ConsumerWidget {
                               radius: 13,
                               backgroundImage:
                                   ImageUtils.getUniversalImageProvider(currentUserDoc.photoURL),
+                              onBackgroundImageError: (_, _) {},
                             )
                           : Icon(
                               navigationShell.currentIndex == 4
@@ -366,7 +349,7 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildWebSidebar(BuildContext context) {
+  Widget _buildWebSidebar(BuildContext context, WidgetRef ref) {
     return Container(
       width: 240,
       decoration: BoxDecoration(
@@ -385,12 +368,12 @@ class HomeScreen extends ConsumerWidget {
           Expanded(
             child: Column(
               children: [
-                _buildSidebarItem(context, PhosphorIcons.house(), PhosphorIcons.house(PhosphorIconsStyle.fill), 'Home', 0),
-                _buildSidebarItem(context, PhosphorIcons.magnifyingGlass(), PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.bold), 'Search', 1),
-                _buildSidebarItem(context, PhosphorIcons.filmReel(), PhosphorIcons.filmReel(PhosphorIconsStyle.fill), 'Reels', 2),
-                _buildSidebarItem(context, PhosphorIcons.paperPlaneTilt(), PhosphorIcons.paperPlaneTilt(PhosphorIconsStyle.fill), 'Messages', 3),
-                _buildSidebarItem(context, PhosphorIcons.plusSquare(), PhosphorIcons.plusSquare(PhosphorIconsStyle.fill), 'Create', -1),
-                _buildSidebarItem(context, PhosphorIcons.user(), PhosphorIcons.user(PhosphorIconsStyle.fill), 'Profile', 4),
+                _buildSidebarItem(context, ref, PhosphorIcons.house(), PhosphorIcons.house(PhosphorIconsStyle.fill), 'Home', 0),
+                _buildSidebarItem(context, ref, PhosphorIcons.magnifyingGlass(), PhosphorIcons.magnifyingGlass(PhosphorIconsStyle.bold), 'Search', 1),
+                _buildSidebarItem(context, ref, PhosphorIcons.filmReel(), PhosphorIcons.filmReel(PhosphorIconsStyle.fill), 'Reels', 2),
+                _buildSidebarItem(context, ref, PhosphorIcons.paperPlaneTilt(), PhosphorIcons.paperPlaneTilt(PhosphorIconsStyle.fill), 'Messages', 3),
+                _buildSidebarItem(context, ref, PhosphorIcons.plusSquare(), PhosphorIcons.plusSquare(PhosphorIconsStyle.fill), 'Create', -1),
+                _buildSidebarItem(context, ref, PhosphorIcons.user(), PhosphorIcons.user(PhosphorIconsStyle.fill), 'Profile', 4),
               ],
             ),
           ),
@@ -401,6 +384,7 @@ class HomeScreen extends ConsumerWidget {
 
   Widget _buildSidebarItem(
     BuildContext context,
+    WidgetRef ref,
     IconData icon,
     IconData activeIcon,
     String label,
@@ -417,7 +401,7 @@ class HomeScreen extends ConsumerWidget {
         if (index == -1) {
           showInstagramCreateSheet(context);
         } else {
-          _onBranchTap(index);
+          _onBranchTap(ref, index);
         }
       },
     );

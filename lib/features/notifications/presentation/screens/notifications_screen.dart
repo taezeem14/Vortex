@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,16 +6,35 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/constants/firestore_collections.dart';
 import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../../../core/widgets/error_widget.dart';
 import '../../../auth/providers/auth_providers.dart';
+import '../../../feed/models/post_model.dart';
 import '../../../feed/presentation/widgets/post_card.dart';
 import '../../../feed/providers/feed_providers.dart';
 import '../../../profile/providers/user_providers.dart';
 import '../../models/notification_model.dart';
 import '../../providers/notification_providers.dart';
+
+final _notificationPostProvider = FutureProvider.autoDispose.family<PostModel?, String>((ref, postId) async {
+  if (postId.isEmpty) return null;
+  final feedPosts = ref.read(feedPostsProvider).value ?? const [];
+  final inMemory = feedPosts.where((p) => p.postId == postId).firstOrNull;
+  if (inMemory != null) return inMemory;
+  try {
+    final doc = await FirebaseFirestore.instance
+        .collection(FirestoreCollections.posts)
+        .doc(postId)
+        .get();
+    if (!doc.exists || doc.data() == null) return null;
+    return PostModel.fromJson(doc.data()!);
+  } catch (_) {
+    return null;
+  }
+});
 
 /// Authentic Instagram Notifications (Activity) Screen grouped by Today / This week / Earlier
 /// with inline Follow buttons and square post thumbnails.
@@ -34,15 +54,25 @@ class NotificationsScreen extends ConsumerWidget {
         elevation: 0,
         leading: IconButton(
           icon: Icon(PhosphorIcons.caretLeft(), color: AppColors.primaryText),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/feed');
+            }
+          },
         ),
         title: Text('Notifications', style: AppTextStyles.lgBold),
         actions: [
           if (currentUser != null)
             TextButton(
               onPressed: () async {
-                await repo.clearNotifications(currentUser.uid);
-                if (context.mounted) context.showSnackBar('Notifications cleared');
+                try {
+                  await repo.clearNotifications(currentUser.uid);
+                  if (context.mounted) context.showSnackBar('Notifications cleared');
+                } catch (e) {
+                  if (context.mounted) context.showSnackBar('Failed to clear: $e', isError: true);
+                }
               },
               child: Text('Clear', style: AppTextStyles.smBold.copyWith(color: AppColors.instagramBlue)),
             ),
@@ -52,33 +82,37 @@ class NotificationsScreen extends ConsumerWidget {
         data: (notifications) {
           if (notifications.isEmpty) {
             return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(PhosphorIcons.heart(), size: 54, color: AppColors.mutedText),
-                  const SizedBox(height: 14),
-                  Text('Activity On Your Posts', style: AppTextStyles.baseBold),
-                  const SizedBox(height: 6),
-                  Text(
-                    'When someone likes, comments, or follows you, you\'ll see it here.',
-                    style: AppTextStyles.smMuted,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(PhosphorIcons.heart(), size: 54, color: AppColors.mutedText),
+                    const SizedBox(height: 14),
+                    Text('Activity On Your Posts', style: AppTextStyles.baseBold),
+                    const SizedBox(height: 6),
+                    Text(
+                      'When someone likes, comments, or follows you, you\'ll see it here.',
+                      style: AppTextStyles.smMuted,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
             );
           }
 
           final now = DateTime.now();
+          final startOfToday = DateTime(now.year, now.month, now.day);
+          final startOfWeek = startOfToday.subtract(const Duration(days: 6));
           final today = <NotificationModel>[];
           final thisWeek = <NotificationModel>[];
           final earlier = <NotificationModel>[];
 
           for (final n in notifications) {
-            final diff = now.difference(n.timestamp);
-            if (diff.inHours < 24) {
+            if (!n.timestamp.isBefore(startOfToday)) {
               today.add(n);
-            } else if (diff.inDays < 7) {
+            } else if (!n.timestamp.isBefore(startOfWeek)) {
               thisWeek.add(n);
             } else {
               earlier.add(n);
@@ -116,22 +150,35 @@ class _NotificationRow extends ConsumerWidget {
 
   const _NotificationRow({required this.notification});
 
+  void _markReadIfNeeded(WidgetRef ref) {
+    if (!notification.isRead && notification.notificationId.isNotEmpty) {
+      ref.read(notificationRepositoryProvider).markAsRead(notification.notificationId);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final repo = ref.read(notificationRepositoryProvider);
     final currentUserDoc = ref.watch(currentUserDocProvider).value;
     final isFollowing = currentUserDoc?.following.contains(notification.senderId) ?? false;
 
     return InkWell(
-      onTap: () {
-        if (!notification.isRead) repo.markAsRead(notification.notificationId);
-        if (notification.type == 'follow') {
-          context.push('/profile/${notification.senderId}');
-        } else if (notification.type == 'message' && notification.chatId != null) {
+      onTap: () async {
+        _markReadIfNeeded(ref);
+        if (notification.type == 'follow' || notification.type == 'missed_call') {
+          if (notification.senderId.isNotEmpty) {
+            context.push('/profile/${notification.senderId}');
+          }
+        } else if (notification.type == 'group_invite' &&
+            notification.chatId != null &&
+            notification.chatId!.isNotEmpty) {
+          context.push('/group-chat/${notification.chatId}');
+        } else if (notification.type == 'message' &&
+            notification.chatId != null &&
+            notification.chatId!.isNotEmpty) {
           context.push('/chat/${notification.chatId}');
-        } else if (notification.postId != null) {
-          final posts = ref.read(feedPostsProvider).value ?? [];
-          final match = posts.where((p) => p.postId == notification.postId).firstOrNull;
+        } else if (notification.postId != null && notification.postId!.isNotEmpty) {
+          final match = await ref.read(_notificationPostProvider(notification.postId!).future);
+          if (!context.mounted) return;
           if (match != null) {
             showModalBottomSheet(
               context: context,
@@ -143,16 +190,47 @@ class _NotificationRow extends ConsumerWidget {
                 builder: (_, ctrl) => SingleChildScrollView(controller: ctrl, child: PostCard(post: match)),
               ),
             );
+          } else {
+            context.showSnackBar('This post is no longer available.');
           }
+        } else if (notification.senderId.isNotEmpty) {
+          context.push('/profile/${notification.senderId}');
         }
       },
-      child: Padding(
+      child: Container(
+        color: notification.isRead
+            ? Colors.transparent
+            : AppColors.instagramBlue.withValues(alpha: 0.06),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
             GestureDetector(
-              onTap: () => context.push('/profile/${notification.senderId}'),
-              child: AppAvatar(imageUrl: notification.senderPhoto, radius: 22),
+              onTap: () {
+                _markReadIfNeeded(ref);
+                if (notification.senderId.isNotEmpty) {
+                  context.push('/profile/${notification.senderId}');
+                }
+              },
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AppAvatar(imageUrl: notification.senderPhoto, radius: 22),
+                  if (!notification.isRead)
+                    Positioned(
+                      top: -1,
+                      left: -1,
+                      child: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: AppColors.instagramBlue,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.primaryBackground, width: 1.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -169,7 +247,7 @@ class _NotificationRow extends ConsumerWidget {
                 ),
               ),
             ),
-            if (notification.type == 'follow' && currentUserDoc != null)
+            if (notification.type == 'follow' && currentUserDoc != null && notification.senderId.isNotEmpty)
               SizedBox(
                 height: 32,
                 child: ElevatedButton(
@@ -179,17 +257,24 @@ class _NotificationRow extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     elevation: 0,
                   ),
-                  onPressed: () {
-                    if (isFollowing) {
-                      ref.read(userRepositoryProvider).unfollowUser(currentUserDoc.uid, notification.senderId);
-                    } else {
-                      ref.read(userRepositoryProvider).followUser(currentUserDoc.uid, notification.senderId);
+                  onPressed: () async {
+                    _markReadIfNeeded(ref);
+                    try {
+                      if (isFollowing) {
+                        await ref.read(userRepositoryProvider).unfollowUser(currentUserDoc.uid, notification.senderId);
+                      } else {
+                        await ref.read(userRepositoryProvider).followUser(currentUserDoc.uid, notification.senderId);
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        context.showSnackBar('Action failed: $e', isError: true);
+                      }
                     }
                   },
                   child: Text(isFollowing ? 'Following' : 'Follow', style: const TextStyle(fontSize: 12.5)),
                 ),
               )
-            else if (notification.postId != null)
+            else if (notification.postId != null && notification.postId!.isNotEmpty)
               _PostThumb(postId: notification.postId!),
           ],
         ),
@@ -205,21 +290,19 @@ class _PostThumb extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final posts = ref.watch(feedPostsProvider).value ?? [];
-    final post = posts.where((p) => p.postId == postId).firstOrNull;
+    final post = ref.watch(_notificationPostProvider(postId)).value;
     if (post == null || post.mediaURLs.isEmpty) return const SizedBox.shrink();
 
     return Container(
       width: 44,
       height: 44,
       margin: const EdgeInsets.only(left: 10),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(4),
-        image: DecorationImage(
-          image: ImageUtils.getUniversalImageProvider(post.mediaURLs.first),
-          fit: BoxFit.cover,
-        ),
+        color: AppColors.elevatedSurface,
       ),
+      child: ImageUtils.buildUniversalImage(post.mediaURLs.first, fit: BoxFit.cover),
     );
   }
 }

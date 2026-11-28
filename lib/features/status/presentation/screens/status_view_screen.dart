@@ -112,8 +112,15 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
   }
 
   void _nextStatus() {
+    if (!mounted) return;
     final statuses = ref.read(userStatusesProvider(widget.userId)).value;
-    if (statuses == null) return;
+    if (statuses == null || statuses.isEmpty) {
+      _audio.stop();
+      if ((ModalRoute.of(context)?.isCurrent ?? true) && context.canPop()) {
+        context.pop();
+      }
+      return;
+    }
     if (_currentIndex < statuses.length - 1) {
       setState(() {
         _currentIndex++;
@@ -122,7 +129,9 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
       _startTimer();
     } else {
       _audio.stop();
-      context.pop();
+      if ((ModalRoute.of(context)?.isCurrent ?? true) && context.canPop()) {
+        context.pop();
+      }
     }
   }
 
@@ -132,6 +141,11 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
         _currentIndex--;
         _progress = 0.0;
       });
+      _startTimer();
+    } else {
+      // Restart first story & music cleanly instead of leaving it paused.
+      setState(() => _progress = 0.0);
+      _playingStoryId = null;
       _startTimer();
     }
   }
@@ -155,10 +169,19 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Reply sent!'), behavior: SnackBarBehavior.floating),
         );
-        _animationController.forward();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to send reply: $e'), backgroundColor: AppColors.destructive),
+        );
       }
     } finally {
-      if (mounted) setState(() => _isSending = false);
+      if (mounted) {
+        setState(() => _isSending = false);
+        _animationController.forward();
+        if (status.hasMusic) _audio.resume();
+      }
     }
   }
 
@@ -183,6 +206,12 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
           ),
         );
       }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reaction failed: $e'), backgroundColor: AppColors.destructive),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -190,126 +219,148 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
 
   Future<void> _saveToHighlight(StatusModel status) async {
     _animationController.stop();
+    _audio.pause();
     final titleController = TextEditingController(text: 'Memories');
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.elevatedSurface,
-        title: Text('Add to Highlights', style: AppTextStyles.mdBold),
-        content: TextField(
-          controller: titleController,
-          style: AppTextStyles.baseRegular,
-          decoration: const InputDecoration(hintText: 'Highlight title (e.g. Travel, Vibes)'),
+    try {
+      final title = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.elevatedSurface,
+          title: Text('Add to Highlights', style: AppTextStyles.mdBold),
+          content: TextField(
+            controller: titleController,
+            style: AppTextStyles.baseRegular,
+            decoration: const InputDecoration(hintText: 'Highlight title (e.g. Travel, Vibes)'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('Cancel', style: TextStyle(color: AppColors.mutedText)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, titleController.text.trim()),
+              child: Text('Add', style: TextStyle(color: AppColors.instagramBlue)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: AppColors.mutedText)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, titleController.text.trim()),
-            child: Text('Add', style: TextStyle(color: AppColors.instagramBlue)),
-          ),
-        ],
-      ),
-    );
-    if (title != null && title.isNotEmpty) {
-      await ref.read(statusRepositoryProvider).saveStoryToHighlight(
-            authorId: widget.userId,
-            title: title,
-            status: status,
+      );
+      if (title != null && title.isNotEmpty) {
+        await ref.read(statusRepositoryProvider).saveStoryToHighlight(
+              authorId: widget.userId,
+              title: title,
+              status: status,
+            );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Added to "$title" highlight!')),
           );
+        }
+      }
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Added to "$title" highlight!')),
+          SnackBar(content: Text('Could not save highlight: $e'), backgroundColor: AppColors.destructive),
         );
       }
+    } finally {
+      titleController.dispose();
+      if (mounted) {
+        _animationController.forward();
+        if (status.hasMusic) _audio.resume();
+      }
     }
-    if (mounted) _animationController.forward();
   }
 
   void _showViewersSheet(StatusModel status) {
     _animationController.stop();
+    _audio.pause();
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.secondaryBackground,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (sheetCtx) {
         final viewers = status.viewers;
         final timestamps = status.viewerTimestamps;
 
-        return SafeArea(
-          child: SizedBox(
-            height: 360,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(PhosphorIcons.eye(), color: AppColors.primaryText, size: 20),
-                      const SizedBox(width: 8),
-                      Text('${viewers.length} viewers', style: AppTextStyles.mdBold),
-                      const Spacer(),
-                      Text(
-                        '❤️ ${status.likes.length}',
-                        style: AppTextStyles.smBold.copyWith(color: AppColors.instagramLikeRed),
+        return Consumer(
+          builder: (context, sheetRef, _) {
+            return SafeArea(
+              child: SizedBox(
+                height: 360,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Icon(PhosphorIcons.eye(), color: AppColors.primaryText, size: 20),
+                          const SizedBox(width: 8),
+                          Text('${viewers.length} viewers', style: AppTextStyles.mdBold),
+                          const Spacer(),
+                          Text(
+                            '❤️ ${status.likes.length}',
+                            style: AppTextStyles.smBold.copyWith(color: AppColors.instagramLikeRed),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                Divider(color: AppColors.borderDivider, height: 1),
-                Expanded(
-                  child: viewers.isEmpty
-                      ? Center(child: Text('No views yet', style: AppTextStyles.smMuted))
-                      : ListView.builder(
-                          itemCount: viewers.length,
-                          itemBuilder: (context, index) {
-                            final viewerUid = viewers[index];
-                            final viewerAsync = ref.watch(userProfileStreamProvider(viewerUid));
-                            final likedStory = status.likes.contains(viewerUid);
-                            final rawTime = timestamps[viewerUid];
-                            String relativeTime = '';
-                            if (rawTime is Timestamp) {
-                              relativeTime = timeago.format(rawTime.toDate());
-                            }
-                            return viewerAsync.when(
-                              data: (user) {
-                                if (user == null) return const SizedBox.shrink();
-                                return ListTile(
-                                  leading: AppAvatar(imageUrl: user.photoURL),
-                                  title: Text(user.username, style: AppTextStyles.smBold),
-                                  subtitle: Text(user.displayName, style: AppTextStyles.xsRegular),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (likedStory)
-                                        const Padding(
-                                          padding: EdgeInsets.only(right: 8),
-                                          child: Icon(Icons.favorite, color: AppColors.instagramLikeRed, size: 16),
-                                        ),
-                                      if (relativeTime.isNotEmpty)
-                                        Text(relativeTime, style: AppTextStyles.xsRegular),
-                                    ],
-                                  ),
+                    ),
+                    Divider(color: AppColors.borderDivider, height: 1),
+                    Expanded(
+                      child: viewers.isEmpty
+                          ? Center(child: Text('No views yet', style: AppTextStyles.smMuted))
+                          : ListView.builder(
+                              itemCount: viewers.length,
+                              itemBuilder: (context, index) {
+                                final viewerUid = viewers[index];
+                                final viewerAsync = sheetRef.watch(userProfileStreamProvider(viewerUid));
+                                final likedStory = status.likes.contains(viewerUid);
+                                final rawTime = timestamps[viewerUid];
+                                String relativeTime = '';
+                                if (rawTime is Timestamp) {
+                                  relativeTime = timeago.format(rawTime.toDate());
+                                }
+                                return viewerAsync.when(
+                                  data: (user) {
+                                    if (user == null) return const SizedBox.shrink();
+                                    return ListTile(
+                                      leading: AppAvatar(imageUrl: user.photoURL),
+                                      title: Text(user.username, style: AppTextStyles.smBold),
+                                      subtitle: Text(user.displayName, style: AppTextStyles.xsRegular),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (likedStory)
+                                            const Padding(
+                                              padding: EdgeInsets.only(right: 8),
+                                              child: Icon(Icons.favorite, color: AppColors.instagramLikeRed, size: 16),
+                                            ),
+                                          if (relativeTime.isNotEmpty)
+                                            Text(relativeTime, style: AppTextStyles.xsRegular),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                  loading: () => const SizedBox.shrink(),
+                                  error: (_, _) => const SizedBox.shrink(),
                                 );
                               },
-                              loading: () => const SizedBox.shrink(),
-                              error: (_, _) => const SizedBox.shrink(),
-                            );
-                          },
-                        ),
+                            ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     ).then((_) {
-      if (mounted) _animationController.forward();
+      if (mounted) {
+        _animationController.forward();
+        if (status.hasMusic) _audio.resume();
+      }
     });
   }
 
@@ -382,7 +433,10 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
                             gradient: LinearGradient(
                               colors: [
                                 status.backgroundColor != null
-                                    ? Color(int.parse(status.backgroundColor!.replaceFirst('#', '0xFF')))
+                                    ? Color(
+                                        int.tryParse(status.backgroundColor!.replaceFirst('#', '0xFF')) ??
+                                            0xFF833AB4,
+                                      )
                                     : const Color(0xFF833AB4),
                                 Colors.black,
                               ],
@@ -472,8 +526,15 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
                                     children: [
                                       GestureDetector(
                                         onTap: () {
+                                          _animationController.stop();
                                           _audio.stop();
-                                          context.push('/profile/${user.uid}');
+                                          context.push('/profile/${user.uid}').then((_) {
+                                            if (mounted) {
+                                              _playingStoryId = null;
+                                              _syncMusicForStory(status);
+                                              _animationController.forward();
+                                            }
+                                          });
                                         },
                                         child: AppAvatar(imageUrl: user.photoURL, radius: 17),
                                       ),
@@ -516,7 +577,11 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
                                                     song: song,
                                                     clipStartMs: status.clipStartMs,
                                                   ).then((_) {
-                                                    if (mounted) _animationController.forward();
+                                                    if (mounted) {
+                                                      _playingStoryId = null;
+                                                      _syncMusicForStory(status);
+                                                      _animationController.forward();
+                                                    }
                                                   });
                                                 },
                                                 child: Row(
@@ -580,11 +645,26 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
                                 icon: Icon(PhosphorIcons.trash(), color: Colors.white, size: 21),
                                 onPressed: () async {
                                   _animationController.stop();
-                                  await ref.read(statusRepositoryProvider).deleteStatus(
-                                        authorId: widget.userId,
-                                        statusId: status.statusId,
+                                  _audio.stop();
+                                  final navigator = Navigator.of(context);
+                                  final messenger = ScaffoldMessenger.of(context);
+                                  try {
+                                    await ref.read(statusRepositoryProvider).deleteStatus(
+                                          authorId: widget.userId,
+                                          statusId: status.statusId,
+                                        );
+                                    if (mounted && navigator.canPop()) navigator.pop();
+                                  } catch (e) {
+                                    if (mounted) {
+                                      messenger.showSnackBar(
+                                        SnackBar(
+                                          content: Text('Delete failed: $e'),
+                                          backgroundColor: AppColors.destructive,
+                                        ),
                                       );
-                                  if (context.mounted) context.pop();
+                                      _animationController.forward();
+                                    }
+                                  }
                                 },
                               ),
                             IconButton(
@@ -681,7 +761,10 @@ class _StatusViewScreenState extends ConsumerState<StatusViewScreen>
                                     ),
                                     child: TextField(
                                       controller: _replyController,
-                                      onTap: () => _animationController.stop(),
+                                      onTap: () {
+                                        _animationController.stop();
+                                        _audio.pause();
+                                      },
                                       onSubmitted: (_) => _sendReply(status),
                                       style: const TextStyle(color: Colors.white, fontSize: 14),
                                       decoration: const InputDecoration(

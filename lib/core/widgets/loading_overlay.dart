@@ -16,12 +16,18 @@ class LoadingOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        child,
+        AbsorbPointer(absorbing: isLoading, child: child),
         if (isLoading)
-          BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-            child: Container(
-              color: Colors.black.withValues(alpha: 0.5),
+          Positioned.fill(
+            child: ModalBarrier(
+              dismissible: false,
+              color: Colors.black.withValues(alpha: 0.45),
+            ),
+          ),
+        if (isLoading)
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
               child: Center(
                 child: CircularProgressIndicator(
                   valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),

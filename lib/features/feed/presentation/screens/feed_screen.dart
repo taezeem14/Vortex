@@ -90,6 +90,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     );
     if (selected != null && selected != _feedMode) {
       setState(() => _feedMode = selected);
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
     }
   }
 
@@ -110,9 +113,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       body: RefreshIndicator(
         onRefresh: () async {
           if (_feedMode == 'For You') {
-            await ref.read(recommendedFeedStateProvider.notifier).fetchInitial();
+            await ref.read(recommendedFeedStateProvider.notifier).fetchInitial(force: true);
           } else {
+            ref.invalidate(feedPostsProvider);
             ref.invalidate(followingFeedProvider);
+            try {
+              await ref.read(feedPostsProvider.future);
+            } catch (_) {}
           }
         },
         color: AppColors.primaryText,
@@ -249,7 +256,10 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     return [
       SliverList(
         delegate: SliverChildBuilderDelegate(
-          (context, index) => PostCard(post: feedState.posts[index]),
+          (context, index) => PostCard(
+            key: ValueKey(feedState.posts[index].postId),
+            post: feedState.posts[index],
+          ),
           childCount: feedState.posts.length,
         ),
       ),
@@ -274,7 +284,10 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
         return [
           SliverList(
             delegate: SliverChildBuilderDelegate(
-              (context, index) => PostCard(post: posts[index]),
+              (context, index) => PostCard(
+                key: ValueKey(posts[index].postId),
+                post: posts[index],
+              ),
               childCount: posts.length,
             ),
           ),

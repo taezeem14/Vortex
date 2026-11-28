@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io' as io;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +10,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/services/supabase_storage_service.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../../../core/widgets/loading_overlay.dart';
@@ -48,6 +48,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   bool _isCheckingUsername = false;
   String? _usernameError;
   Timer? _debounceTimer;
+  int _usernameCheckSeq = 0;
 
   @override
   void initState() {
@@ -79,13 +80,20 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   void _onUsernameChanged(String value) {
     if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
+    final seq = ++_usernameCheckSeq;
     final username = value.trim().toLowerCase();
     if (username.isEmpty) {
-      setState(() => _usernameError = 'Username cannot be empty');
+      setState(() {
+        _isCheckingUsername = false;
+        _usernameError = 'Username cannot be empty';
+      });
       return;
     }
     if (!RegExp(r'^[a-zA-Z0-9_.]{3,24}$').hasMatch(username)) {
-      setState(() => _usernameError = 'Use 3-24 letters, numbers, dots, or underscores');
+      setState(() {
+        _isCheckingUsername = false;
+        _usernameError = 'Use 3-24 letters, numbers, dots, or underscores';
+      });
       return;
     }
     if (username == widget.user.username.toLowerCase()) {
@@ -102,21 +110,24 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _debounceTimer = Timer(const Duration(milliseconds: 450), () async {
       try {
         final unique = await ref.read(userRepositoryProvider).checkUsernameUnique(username, widget.user.uid);
-        if (mounted) {
-          setState(() {
-            _usernameError = unique ? null : 'Username is already taken';
-            _isCheckingUsername = false;
-          });
-        }
+        if (!mounted || seq != _usernameCheckSeq) return;
+        setState(() {
+          _usernameError = unique ? null : 'Username is already taken';
+          _isCheckingUsername = false;
+        });
       } catch (_) {
-        if (mounted) setState(() => _isCheckingUsername = false);
+        if (!mounted || seq != _usernameCheckSeq) return;
+        setState(() {
+          _usernameError = 'Could not verify username. Check connection.';
+          _isCheckingUsername = false;
+        });
       }
     });
   }
 
   Future<void> _pickAvatar() async {
-    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 50, maxWidth: 400, maxHeight: 400);
-    if (file != null) setState(() => _newAvatarFile = file);
+    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 600, maxHeight: 600);
+    if (file != null && mounted) setState(() => _newAvatarFile = file);
   }
 
   Future<void> _pickProfileSong() async {
@@ -131,32 +142,61 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate() || _usernameError != null || _isCheckingUsername) return;
+    final newUsername = _usernameController.text.trim().toLowerCase();
+    if (!RegExp(r'^[a-zA-Z0-9_.]{3,24}$').hasMatch(newUsername)) {
+      setState(() => _usernameError = 'Use 3-24 letters, numbers, dots, or underscores');
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     try {
-      String avatarUrl = widget.user.photoURL;
-      if (_newAvatarFile != null) {
-        final compressed = await ImageUtils.compressImage(io.File(_newAvatarFile!.path));
-        final b64 = base64Encode(await compressed.readAsBytes());
-        avatarUrl = 'data:image/webp;base64,$b64';
+      if (newUsername != widget.user.username.toLowerCase()) {
+        final unique = await ref.read(userRepositoryProvider).checkUsernameUnique(newUsername, widget.user.uid);
+        if (!unique) {
+          if (mounted) {
+            setState(() {
+              _usernameError = 'Username is already taken';
+              _isLoading = false;
+            });
+          }
+          return;
+        }
       }
 
-      final updated = widget.user.copyWith(
-        displayName: _displayNameController.text.trim(),
-        username: _usernameController.text.trim().toLowerCase(),
-        pronouns: _pronounsController.text.trim(),
-        bio: _bioController.text.trim(),
-        website: _websiteController.text.trim(),
-        photoURL: avatarUrl,
-        clearProfileSong: _clearSong,
-        profileSongId: _clearSong ? null : _profileSong?.song.id,
-        profileSongTitle: _clearSong ? null : _profileSong?.song.title,
-        profileSongArtist: _clearSong ? null : _profileSong?.song.artist,
-        profileSongArtworkUrl: _clearSong ? null : _profileSong?.song.artworkUrl,
-        profileSongClipStartMs: _clearSong ? 0 : (_profileSong?.clipStartMs ?? 0),
-      );
+      String avatarUrl = widget.user.photoURL;
+      if (_newAvatarFile != null) {
+        final ts = DateTime.now().millisecondsSinceEpoch;
+        if (kIsWeb) {
+          final bytes = await _newAvatarFile!.readAsBytes();
+          avatarUrl = await SupabaseStorageService.uploadBytes(
+            bytes,
+            'avatars/${widget.user.uid}/avatar_$ts.jpg',
+          );
+        } else {
+          final compressed = await ImageUtils.compressImage(io.File(_newAvatarFile!.path));
+          avatarUrl = await SupabaseStorageService.uploadFile(
+            compressed,
+            'avatars/${widget.user.uid}/avatar_$ts.webp',
+          );
+        }
+      }
 
-      await ref.read(userRepositoryProvider).updateUser(updated);
+      final fields = <String, dynamic>{
+        'displayName': _displayNameController.text.trim(),
+        'username': newUsername,
+        'pronouns': _pronounsController.text.trim(),
+        'bio': _bioController.text.trim(),
+        'website': _websiteController.text.trim(),
+        'photoURL': avatarUrl,
+        'profileSongId': _clearSong ? null : _profileSong?.song.id,
+        'profileSongTitle': _clearSong ? null : _profileSong?.song.title,
+        'profileSongArtist': _clearSong ? null : _profileSong?.song.artist,
+        'profileSongArtworkUrl': _clearSong ? null : _profileSong?.song.artworkUrl,
+        'profileSongClipStartMs': _clearSong ? 0 : (_profileSong?.clipStartMs ?? 0),
+      };
+
+      await ref.read(userRepositoryProvider).updateProfileFields(widget.user.uid, fields);
       ref.invalidate(currentUserDocProvider);
 
       if (mounted) {
@@ -233,7 +273,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               // Instagram Profile Song Picker (Sine Powered)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                leading: _profileSong != null
+                leading: (_profileSong != null && _profileSong!.song.artworkUrl.isNotEmpty)
                     ? ClipRRect(
                         borderRadius: BorderRadius.circular(6),
                         child: CachedNetworkImage(

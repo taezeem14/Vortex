@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import '../../../core/constants/firestore_collections.dart';
+import '../../../core/services/supabase_storage_service.dart';
 import '../../../core/utils/image_utils.dart';
 import '../../chats/data/chat_repository.dart';
 import '../../chats/data/message_repository.dart';
@@ -16,6 +15,7 @@ class StatusRepository {
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   Stream<List<StatusModel>> getUserStatusesStream(String uid) {
+    if (uid.isEmpty) return Stream.value(const []);
     final now = DateTime.now();
     return _firestore
         .collection(FirestoreCollections.statuses)
@@ -24,7 +24,13 @@ class StatusRepository {
         .where('expiresAt', isGreaterThan: Timestamp.fromDate(now))
         .orderBy('expiresAt', descending: false)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) => StatusModel.fromJson(doc.data())).toList());
+        .map((snapshot) {
+      final currentNow = DateTime.now();
+      return snapshot.docs
+          .map((doc) => StatusModel.fromJson(doc.data()))
+          .where((s) => s.expiresAt.isAfter(currentNow))
+          .toList();
+    });
   }
 
   Stream<List<StatusModel>> getAllActiveStatuses() {
@@ -33,7 +39,13 @@ class StatusRepository {
         .collectionGroup(FirestoreCollections.statusItems)
         .where('expiresAt', isGreaterThan: Timestamp.fromDate(now))
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) => StatusModel.fromJson(doc.data())).toList());
+        .map((snapshot) {
+      final currentNow = DateTime.now();
+      return snapshot.docs
+          .map((doc) => StatusModel.fromJson(doc.data()))
+          .where((s) => s.expiresAt.isAfter(currentNow))
+          .toList();
+    });
   }
 
   Future<void> createStatus({
@@ -54,14 +66,20 @@ class StatusRepository {
 
     String mediaURL = '';
     if (mediaFile != null) {
+      File? compressedFile;
       try {
-        final compressedFile = await ImageUtils.compressImage(mediaFile);
-        final bytes = await compressedFile.readAsBytes();
-        final base64String = base64Encode(bytes);
-        mediaURL = 'data:image/webp;base64,$base64String';
-      } catch (e) {
-        debugPrint('Error converting story image: $e');
-        mediaURL = 'https://picsum.photos/800/1200?random=${DateTime.now().millisecondsSinceEpoch}';
+        compressedFile = await ImageUtils.compressImage(mediaFile);
+        final ext = compressedFile.path.toLowerCase().endsWith('.webp') ? 'webp' : 'jpg';
+        mediaURL = await SupabaseStorageService.uploadFile(
+          compressedFile,
+          'status/${docRef.id}/media.$ext',
+        );
+      } finally {
+        if (compressedFile != null && compressedFile.path != mediaFile.path) {
+          try {
+            if (await compressedFile.exists()) await compressedFile.delete();
+          } catch (_) {}
+        }
       }
     } else if (mediaType == 'text') {
       mediaURL = caption ?? '';
@@ -107,6 +125,9 @@ class StatusRepository {
     required String statusId,
     required String viewerUid,
   }) async {
+    if (authorId.isEmpty || statusId.isEmpty || viewerUid.isEmpty || authorId == viewerUid) {
+      return;
+    }
     final docRef = _firestore
         .collection(FirestoreCollections.statuses)
         .doc(authorId)
@@ -136,6 +157,7 @@ class StatusRepository {
     required String statusId,
     required String uid,
   }) async {
+    if (authorId.isEmpty || statusId.isEmpty || uid.isEmpty) return;
     final docRef = _firestore
         .collection(FirestoreCollections.statuses)
         .doc(authorId)
@@ -161,8 +183,9 @@ class StatusRepository {
     required String emoji,
     required StatusModel status,
   }) async {
-    final chatRepo = ChatRepository();
-    final messageRepo = MessageRepository();
+    if (authorId.isEmpty || senderId.isEmpty || authorId == senderId) return;
+    final chatRepo = ChatRepository(firestore: _firestore);
+    final messageRepo = MessageRepository(firestore: _firestore);
     final chat = await chatRepo.createDirectChat(senderId, authorId);
 
     final captionText = status.caption != null && status.caption!.isNotEmpty ? ' "${status.caption}"' : '';
@@ -183,8 +206,9 @@ class StatusRepository {
     required String replyText,
     required StatusModel status,
   }) async {
-    final chatRepo = ChatRepository();
-    final messageRepo = MessageRepository();
+    if (authorId.isEmpty || senderId.isEmpty || authorId == senderId) return;
+    final chatRepo = ChatRepository(firestore: _firestore);
+    final messageRepo = MessageRepository(firestore: _firestore);
     final chat = await chatRepo.createDirectChat(senderId, authorId);
 
     await messageRepo.sendMessage(
