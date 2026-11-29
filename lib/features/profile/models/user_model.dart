@@ -187,13 +187,25 @@ class UserModel {
       return null;
     }
 
+    final rawUsername = (json['username'] ?? '').toString().trim();
+    final bool resolvedHasSetupUsername;
+    if (json['hasSetupUsername'] == true) {
+      resolvedHasSetupUsername = true;
+    } else if (json['needsUsernameSetup'] == true) {
+      resolvedHasSetupUsername = false;
+    } else {
+      // Existing / legacy accounts that already have a username should never be
+      // forced onto ChooseUsernameScreen again.
+      resolvedHasSetupUsername = rawUsername.isNotEmpty;
+    }
+
     return UserModel(
       uid: json['uid'] ?? '',
       displayName: json['displayName'] ?? '',
       email: json['email'] ?? '',
       photoURL: json['photoURL'] ?? '',
       coverURL: json['coverURL'],
-      username: json['username'] ?? '',
+      username: rawUsername,
       bio: json['bio'] ?? '',
       pronouns: json['pronouns'],
       website: json['website'],
@@ -204,7 +216,7 @@ class UserModel {
       following: List<String>.from(json['following'] ?? []),
       postsCount: json['postsCount'] ?? 0,
       fcmToken: json['fcmToken'],
-      hasSetupUsername: json['hasSetupUsername'] ?? false,
+      hasSetupUsername: resolvedHasSetupUsername,
       isVerified: json['isVerified'] ?? false,
       isBanned: json['isBanned'] ?? false,
       isAdmin: json['isAdmin'] ?? false,

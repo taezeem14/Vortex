@@ -30,6 +30,35 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
   Timer? _debounce;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final existing = ref.read(currentUserDocProvider).value?.username ?? '';
+      if (existing.isNotEmpty && _usernameController.text.isEmpty) {
+        _usernameController.text = existing;
+        _onUsernameChanged(existing);
+        return;
+      }
+      final authUser = ref.read(authStateProvider).value;
+      if (authUser != null && _usernameController.text.isEmpty) {
+        try {
+          final suggested = await ref
+              .read(authRepositoryProvider)
+              .suggestAvailableUsername(
+                authUser.displayName ?? '',
+                authUser.email ?? '',
+              );
+          if (mounted && _usernameController.text.isEmpty && suggested.isNotEmpty) {
+            _usernameController.text = suggested;
+            _onUsernameChanged(suggested);
+          }
+        } catch (_) {}
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _usernameController.dispose();
     _debounce?.cancel();

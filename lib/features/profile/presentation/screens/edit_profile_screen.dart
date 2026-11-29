@@ -185,6 +185,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       final fields = <String, dynamic>{
         'displayName': _displayNameController.text.trim(),
         'username': newUsername,
+        'hasSetupUsername': true,
         'pronouns': _pronounsController.text.trim(),
         'bio': _bioController.text.trim(),
         'website': _websiteController.text.trim(),

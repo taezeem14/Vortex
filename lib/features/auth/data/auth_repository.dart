@@ -119,13 +119,12 @@ class AuthRepository {
     final String photo = user.photoURL ?? '';
 
     if (!doc.exists) {
-      final String username = await _generateUniqueUsername(name, email);
       final newUser = UserModel(
         uid: user.uid,
         displayName: name,
         email: email,
         photoURL: photo,
-        username: username,
+        username: '',
         bio: '',
         isOnline: true,
         lastSeen: DateTime.now(),
@@ -137,21 +136,22 @@ class AuthRepository {
       );
       await docRef.set(newUser.toJson());
     } else {
-      // For existing users: ensure hasSetupUsername is set to true
-      // if the field is missing (migrated users from before this feature).
+      // Existing users signing back in already have an account; mark hasSetupUsername
+      // true whenever they already have a non-empty username.
       final data = doc.data();
+      final existingUsername = (data?['username'] ?? '').toString().trim();
       final Map<String, dynamic> updateFields = {
         'isOnline': true,
         'lastSeen': FieldValue.serverTimestamp(),
       };
-      if (data != null && data['hasSetupUsername'] == null) {
+      if (existingUsername.isNotEmpty && data?['hasSetupUsername'] != true) {
         updateFields['hasSetupUsername'] = true;
       }
       await docRef.update(updateFields);
     }
   }
 
-  Future<String> _generateUniqueUsername(String displayName, String email) async {
+  Future<String> suggestAvailableUsername(String displayName, String email) async {
     String base = '';
     if (displayName.isNotEmpty) {
       base = displayName.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
@@ -159,8 +159,11 @@ class AuthRepository {
     if (base.isEmpty && email.isNotEmpty) {
       base = email.split('@')[0].replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
     }
-    if (base.isEmpty) {
-      base = 'user';
+    if (base.length < 3) {
+      base = '${base}user';
+    }
+    if (base == 'taezeem') {
+      base = 'taezeem1';
     }
 
     if (base.length > 12) {
@@ -178,7 +181,7 @@ class AuthRepository {
           .limit(1)
           .get();
 
-      if (query.docs.isEmpty) {
+      if (query.docs.isEmpty && username != 'taezeem') {
         unique = true;
       } else {
         username = '$base$counter';

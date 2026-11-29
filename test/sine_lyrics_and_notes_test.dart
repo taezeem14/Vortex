@@ -73,6 +73,30 @@ void main() {
       expect(roundTrip.toProfileSong()?.title, 'Starboy');
       expect(roundTrip.profileSongClipStartMs, 12000);
     });
+
+    test('Existing/legacy users with a username are not prompted for username setup', () {
+      // Old user doc where hasSetupUsername was missing or overwritten as false
+      final existingUser = UserModel.fromJson({
+        'uid': 'legacy_1',
+        'displayName': 'Taezeem',
+        'email': 'taezeem@example.com',
+        'photoURL': '',
+        'username': 'taezeem',
+        'hasSetupUsername': false,
+      });
+      expect(existingUser.hasSetupUsername, isTrue);
+
+      // Brand-new signup with empty username before ChooseUsernameScreen completes
+      final brandNewUser = UserModel.fromJson({
+        'uid': 'new_1',
+        'displayName': 'New User',
+        'email': 'new@example.com',
+        'photoURL': '',
+        'username': '',
+        'hasSetupUsername': false,
+      });
+      expect(brandNewUser.hasSetupUsername, isFalse);
+    });
   });
 
   group('MemeBot Strict SFW Content Filter', () {

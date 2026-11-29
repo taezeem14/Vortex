@@ -13,7 +13,7 @@
 
 ### *Pure social. Zero clutter. Live music & synchronized karaoke lyrics everywhere. ⚡🎵*
 
-[![Version](https://img.shields.io/badge/Version-v1.0.2%20(Build%203)-0095F6?style=for-the-badge&logo=android&logoColor=white)](https://github.com/taezeem14/Vortex/releases/latest)
+[![Version](https://img.shields.io/badge/Version-v1.0.3%20(Build%204)-0095F6?style=for-the-badge&logo=android&logoColor=white)](https://github.com/taezeem14/Vortex/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](LICENSE)
 [![Ads](https://img.shields.io/badge/Ads-ZERO%20ADS-success?style=for-the-badge&logo=adguard&logoColor=white)](https://github.com/taezeem14/Vortex)
 [![Music Engine](https://img.shields.io/badge/Audio-Sine%20Synced%20Lyrics-FF0055?style=for-the-badge&logo=musicbrainz&logoColor=white)](https://github.com/taezeem14/Sine)
@@ -22,7 +22,7 @@
 
 <br/>
 
-### [👉 📲 DOWNLOAD LATEST APK (v1.0.2)](https://github.com/taezeem14/Vortex/releases/latest/download/Vortex-v1.0.2.apk) 👈
+### [👉 📲 DOWNLOAD LATEST APK (v1.0.3)](https://github.com/taezeem14/Vortex/releases/latest/download/Vortex-v1.0.3.apk) 👈
 
 *Tap above to download the latest GitHub Actions release APK, install on Android 7.0+ (API 24+), and enjoy ad-free social + messaging with live music & synced lyrics.*
 
@@ -122,7 +122,7 @@ flowchart TD
 ## 📲 Installation Guide
 
 ### 1. Direct GitHub Release APK
-1. Download the latest release APK: [**Vortex-v1.0.2.apk**](https://github.com/taezeem14/Vortex/releases/latest/download/Vortex-v1.0.2.apk).
+1. Download the latest release APK: [**Vortex-v1.0.3.apk**](https://github.com/taezeem14/Vortex/releases/latest/download/Vortex-v1.0.3.apk).
 2. Open the `.apk` on your Android device (Android 7.0 Nougat / API 24 or newer).
 3. If prompted, allow **Install from Unknown Sources** in Android Settings.
 4. Launch **Vortex**, sign in, and start sharing posts, stories, DMs, and music notes immediately!
@@ -130,7 +130,7 @@ flowchart TD
 ### 2. ADB CLI Deployment
 If your Android device is connected via USB debugging:
 ```bash
-adb install -r Vortex-v1.0.2.apk
+adb install -r Vortex-v1.0.3.apk
 ```
 
 ---

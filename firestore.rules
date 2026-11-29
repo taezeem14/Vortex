@@ -321,6 +321,7 @@ service cloud.firestore {
           'uid', 'displayName', 'email', 'photoURL', 'coverURL', 'username',
           'bio', 'pronouns', 'website', 'isOnline', 'lastSeen', 'createdAt',
           'followers', 'following', 'postsCount', 'fcmToken', 'hasSetupUsername',
+          'needsUsernameSetup',
           'isVerified', 'isBanned', 'isAdmin', 'customBadge', 'customBadgeText',
           'customBadgeColor', 'customBadgeIcon', 'profileSongId',
           'profileSongTitle', 'profileSongArtist', 'profileSongArtworkUrl',
@@ -343,6 +344,7 @@ service cloud.firestore {
         isValidOptionalInt(data, 'postsCount', 0, 100000) &&
         isValidOptionalString(data, 'fcmToken', 0, 500) &&
         isValidOptionalBool(data, 'hasSetupUsername') &&
+        isValidOptionalBool(data, 'needsUsernameSetup') &&
         isValidOptionalBool(data, 'isVerified') &&
         isValidOptionalBool(data, 'isBanned') &&
         isValidOptionalBool(data, 'isAdmin') &&
