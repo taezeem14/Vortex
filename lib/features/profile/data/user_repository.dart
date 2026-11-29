@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/constants/firestore_collections.dart';
+import '../../../core/services/meme_bot_service.dart';
 import '../models/user_model.dart';
 
 class UserRepository {
@@ -14,13 +15,24 @@ class UserRepository {
         .collection(FirestoreCollections.users)
         .doc(uid)
         .snapshots()
-        .map((doc) => doc.exists && doc.data() != null ? UserModel.fromJson(doc.data()!) : null);
+        .map((doc) {
+      if (doc.exists && doc.data() != null) {
+        return UserModel.fromJson(doc.data()!);
+      }
+      if (uid == MemeBotService.botUid) {
+        return MemeBotService.defaultBotUser;
+      }
+      return null;
+    });
   }
 
   Future<UserModel?> getUser(String uid) async {
     if (uid.isEmpty) return null;
     final doc = await _firestore.collection(FirestoreCollections.users).doc(uid).get();
-    if (!doc.exists || doc.data() == null) return null;
+    if (!doc.exists || doc.data() == null) {
+      if (uid == MemeBotService.botUid) return MemeBotService.defaultBotUser;
+      return null;
+    }
     return UserModel.fromJson(doc.data()!);
   }
 

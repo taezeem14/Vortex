@@ -4,18 +4,20 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../../../core/widgets/error_widget.dart';
 import '../../../../core/widgets/verified_badge.dart';
 import '../../../auth/providers/auth_providers.dart';
 import '../../../notes/presentation/widgets/notes_tray.dart';
+import '../../../profile/models/user_model.dart';
 import '../../../profile/providers/user_providers.dart';
 import '../../providers/chat_providers.dart';
 import '../widgets/chat_list_tile.dart';
 
 /// Authentic Instagram Direct Messages Inbox:
-/// Header with username ⌄ & Compose icon, Search pill, Instagram Notes Tray with Music & Lyrics,
-/// Primary / Groups filter pills, and clean Instagram DM threads.
+/// Back arrow to Feed + flexible username ⌄ + Compose icon, clean Search bar,
+/// Instagram Notes Tray with Sine Music & Lyrics, Messages / Groups pills, and DM threads.
 class ChatsListScreen extends ConsumerStatefulWidget {
   const ChatsListScreen({super.key});
 
@@ -26,7 +28,7 @@ class ChatsListScreen extends ConsumerStatefulWidget {
 class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
-  String _selectedTab = 'primary'; // 'primary' or 'groups'
+  String _selectedTab = 'primary';
 
   @override
   void dispose() {
@@ -61,7 +63,7 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                   children: [
                     const SizedBox(height: 10),
                     Container(
-                      width: 38,
+                      width: 36,
                       height: 4,
                       decoration: BoxDecoration(
                         color: AppColors.borderDivider,
@@ -70,7 +72,7 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      child: Text('New message', style: AppTextStyles.mdBold),
+                      child: Text('New message', style: AppTextStyles.baseBold.copyWith(fontSize: 16)),
                     ),
                     Divider(color: AppColors.borderDivider, height: 0.5),
                     ListTile(
@@ -91,27 +93,28 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                     Expanded(
                       child: usersAsync.when(
                         data: (users) {
-                          final filtered = users.where((u) {
-                            final isSelf = u.uid == currentUser?.uid;
-                            final isFollowed = currentUserDoc?.following.contains(u.uid) == true;
-                            final isOwner = u.username.toLowerCase() == 'taezeem';
-                            return !isSelf && (isFollowed || isOwner);
-                          }).toList();
+                          final others = users
+                              .where((u) =>
+                                  u.uid != currentUser?.uid &&
+                                  u.username.toLowerCase() != 'memebot')
+                              .toList();
+                          others.sort((a, b) {
+                            final aFol = currentUserDoc?.following.contains(a.uid) == true ? 0 : 1;
+                            final bFol = currentUserDoc?.following.contains(b.uid) == true ? 0 : 1;
+                            return aFol.compareTo(bFol);
+                          });
 
-                          if (filtered.isEmpty) {
+                          if (others.isEmpty) {
                             return Center(
-                              child: Text(
-                                'Follow people to start messaging them',
-                                style: AppTextStyles.smMuted,
-                              ),
+                              child: Text('No accounts found yet', style: AppTextStyles.smMuted),
                             );
                           }
 
                           return ListView.builder(
                             controller: scrollCtrl,
-                            itemCount: filtered.length,
+                            itemCount: others.length,
                             itemBuilder: (_, index) {
-                              final user = filtered[index];
+                              final user = others[index];
                               return ListTile(
                                 leading: AppAvatar(
                                   imageUrl: user.photoURL,
@@ -123,14 +126,16 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                                   children: [
                                     Flexible(
                                       child: Text(
-                                        user.displayName,
+                                        user.displayName.isNotEmpty ? user.displayName : user.username,
                                         style: AppTextStyles.smBold,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                     VerifiedBadge(
                                       isVerified: user.isVerified,
                                       username: user.username,
+                                      isAdminUser: user.isAdmin,
                                       size: 13,
                                     ),
                                   ],
@@ -177,41 +182,53 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isWeb = context.isWeb;
     final currentUserDoc = ref.watch(currentUserDocProvider).value;
+    final currentUid = currentUserDoc?.uid ?? ref.watch(authStateProvider).value?.uid ?? '';
     final chatsAsync = ref.watch(userChatsProvider);
+    final allUsers = ref.watch(allUsersProvider).value ?? const <UserModel>[];
+    final usersById = {for (final u in allUsers) u.uid: u};
 
     return Scaffold(
       backgroundColor: AppColors.primaryBackground,
       appBar: AppBar(
         backgroundColor: AppColors.primaryBackground,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        titleSpacing: 16,
+        leading: !isWeb
+            ? IconButton(
+                icon: Icon(PhosphorIcons.arrowLeft(), color: AppColors.primaryText, size: 24),
+                onPressed: () => context.go('/feed'),
+                tooltip: 'Back to Feed',
+              )
+            : null,
+        titleSpacing: isWeb ? 16 : 0,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              currentUserDoc?.username ?? 'Messages',
-              style: AppTextStyles.lgBold,
+            Flexible(
+              child: Text(
+                currentUserDoc?.username ?? 'Messages',
+                style: AppTextStyles.lgBold.copyWith(fontSize: 20),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             if (currentUserDoc != null)
               VerifiedBadge(
                 isVerified: currentUserDoc.isVerified,
                 username: currentUserDoc.username,
-                size: 15,
+                isAdminUser: currentUserDoc.isAdmin,
+                size: 14,
               ),
             const SizedBox(width: 4),
-            Icon(PhosphorIcons.caretDown(PhosphorIconsStyle.bold), size: 13, color: AppColors.primaryText),
+            Icon(PhosphorIcons.caretDown(PhosphorIconsStyle.bold), size: 12, color: AppColors.primaryText),
           ],
         ),
         actions: [
           IconButton(
-            icon: Icon(PhosphorIcons.musicNotesPlus(), color: AppColors.primaryText, size: 24),
-            tooltip: 'New Note with Music',
-            onPressed: () => context.push('/create-note'),
-          ),
-          IconButton(
             icon: Icon(PhosphorIcons.notePencil(), color: AppColors.primaryText, size: 24),
-            tooltip: 'New Message',
+            tooltip: 'New message',
             onPressed: () => _showNewMessageSheet(context),
           ),
           const SizedBox(width: 4),
@@ -219,38 +236,39 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
       ),
       body: CustomScrollView(
         slivers: [
-          // Instagram Search Bar
+          // Clean Instagram Rounded Search Pill
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Container(
-                height: 38,
+                height: 36,
                 decoration: BoxDecoration(
                   color: AppColors.elevatedSurface,
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                alignment: Alignment.center,
                 child: TextField(
                   controller: _searchController,
                   onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                  style: AppTextStyles.smRegular,
+                  style: AppTextStyles.smRegular.copyWith(fontSize: 14),
+                  textAlignVertical: TextAlignVertical.center,
                   decoration: InputDecoration(
+                    isDense: true,
                     hintText: 'Search',
-                    hintStyle: AppTextStyles.smMuted,
+                    hintStyle: AppTextStyles.smMuted.copyWith(fontSize: 14),
                     prefixIcon: Icon(PhosphorIcons.magnifyingGlass(), size: 18, color: AppColors.mutedText),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 36),
                     suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(Icons.close, size: 16, color: AppColors.mutedText),
-                            onPressed: () {
+                        ? GestureDetector(
+                            onTap: () {
                               _searchController.clear();
                               setState(() => _searchQuery = '');
                             },
+                            child: Icon(Icons.cancel, size: 16, color: AppColors.mutedText),
                           )
                         : null,
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                    suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                    contentPadding: EdgeInsets.zero,
                   ),
                 ),
               ),
@@ -262,10 +280,10 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
             child: NotesTray(),
           ),
 
-          // Primary / Groups Section Header
+          // Messages / Groups Section Header
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
               child: Row(
                 children: [
                   _filterTabPill('Messages', 'primary'),
@@ -285,7 +303,15 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                 if (_searchQuery.isNotEmpty) {
                   final textMatch =
                       chat.lastMessage?.text.toLowerCase().contains(_searchQuery) ?? false;
-                  return textMatch || _searchQuery.isEmpty;
+                  final otherUid = chat.participants.firstWhere(
+                    (id) => id != currentUid,
+                    orElse: () => '',
+                  );
+                  final otherUser = usersById[otherUid];
+                  final userMatch = otherUser != null &&
+                      (otherUser.username.toLowerCase().contains(_searchQuery) ||
+                          otherUser.displayName.toLowerCase().contains(_searchQuery));
+                  return textMatch || userMatch;
                 }
                 return true;
               }).toList();
@@ -294,26 +320,30 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
                 return SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(PhosphorIcons.paperPlaneTilt(), size: 46, color: AppColors.mutedText),
-                        const SizedBox(height: 12),
-                        Text(
-                          _selectedTab == 'groups' ? 'No group chats yet' : 'Your messages',
-                          style: AppTextStyles.baseBold,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Send private photos, songs, and messages.',
-                          style: AppTextStyles.smMuted,
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: () => _showNewMessageSheet(context),
-                          child: const Text('Send message'),
-                        ),
-                      ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(PhosphorIcons.paperPlaneTilt(), size: 46, color: AppColors.mutedText),
+                          const SizedBox(height: 12),
+                          Text(
+                            _selectedTab == 'groups' ? 'No group chats yet' : 'Your messages',
+                            style: AppTextStyles.baseBold,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Send private photos, songs, and messages to a friend.',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.smMuted,
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: () => _showNewMessageSheet(context),
+                            child: const Text('Send message'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -350,7 +380,7 @@ class _ChatsListScreenState extends ConsumerState<ChatsListScreen> {
     return GestureDetector(
       onTap: () => setState(() => _selectedTab = key),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6.5),
         decoration: BoxDecoration(
           color: selected ? AppColors.primaryText : AppColors.elevatedSurface,
           borderRadius: BorderRadius.circular(18),

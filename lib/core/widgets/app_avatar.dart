@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import '../utils/image_utils.dart';
 import '../../app/theme/app_colors.dart';
+import '../utils/image_utils.dart';
 
+/// Clean Instagram circular avatar with subtle hairline edge and green active dot.
 class AppAvatar extends StatelessWidget {
   final String? imageUrl;
   final double radius;
@@ -21,48 +22,41 @@ class AppAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final diameter = radius * 2;
     Widget avatarWidget = Container(
-      width: radius * 2,
-      height: radius * 2,
+      width: diameter,
+      height: diameter,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: AppColors.secondaryBackground,
+        color: AppColors.elevatedSurface,
         border: Border.all(
-          color: isOnline && showOnlineIndicator ? AppColors.primaryAccent : AppColors.borderDivider,
-          width: isOnline && showOnlineIndicator ? 2 : 1,
+          color: AppColors.isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.black.withValues(alpha: 0.08),
+          width: 0.5,
         ),
       ),
       child: ClipOval(
         child: imageUrl != null && imageUrl!.isNotEmpty
             ? ImageUtils.buildUniversalImage(
                 imageUrl!,
+                width: diameter,
+                height: diameter,
                 fit: BoxFit.cover,
-                placeholder: (context, url) => Container(
-                  color: AppColors.secondaryBackground,
-                  child: Center(
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(AppColors.mutedText),
-                      ),
-                    ),
-                  ),
-                ),
-                errorWidget: (context, url, error) => Center(
+                placeholder: (_, _) => Container(color: AppColors.elevatedSurface),
+                errorWidget: (_, _, _) => Center(
                   child: Icon(
-                    PhosphorIcons.user(),
+                    PhosphorIcons.user(PhosphorIconsStyle.fill),
                     color: AppColors.mutedText,
-                    size: radius,
+                    size: radius * 0.95,
                   ),
                 ),
               )
             : Center(
                 child: Icon(
-                  PhosphorIcons.user(),
+                  PhosphorIcons.user(PhosphorIconsStyle.fill),
                   color: AppColors.mutedText,
-                  size: radius,
+                  size: radius * 0.95,
                 ),
               ),
       ),
@@ -76,21 +70,23 @@ class AppAvatar extends StatelessWidget {
     }
 
     if (showOnlineIndicator && isOnline) {
+      final dotSize = (radius * 0.52).clamp(11.0, 15.0);
       return Stack(
+        clipBehavior: Clip.none,
         children: [
           avatarWidget,
           Positioned(
             right: 0,
             bottom: 0,
             child: Container(
-              width: radius * 0.5,
-              height: radius * 0.5,
+              width: dotSize,
+              height: dotSize,
               decoration: BoxDecoration(
-                color: AppColors.primaryAccent,
+                color: AppColors.closeFriendsGreen,
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: AppColors.primaryBackground,
-                  width: 1.5,
+                  width: 2.0,
                 ),
               ),
             ),

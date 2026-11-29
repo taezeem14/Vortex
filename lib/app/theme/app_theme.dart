@@ -37,23 +37,13 @@ class AppTheme {
         labelLarge: AppTextStyles.baseBold.copyWith(color: const Color(0xFFF5F5F5)),
         labelSmall: AppTextStyles.xsRegular.copyWith(color: const Color(0xFFA8A8A8)),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFF262626),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF363636), width: 0.7),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF0095F6), width: 1.2),
-        ),
-        labelStyle: const TextStyle(color: Color(0xFFA8A8A8), fontSize: 13),
-        hintStyle: const TextStyle(color: Color(0xFFA8A8A8), fontSize: 13),
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        labelStyle: TextStyle(color: Color(0xFFA8A8A8), fontSize: 13.5),
+        hintStyle: TextStyle(color: Color(0xFFA8A8A8), fontSize: 13.5),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -109,23 +99,13 @@ class AppTheme {
         labelLarge: AppTextStyles.baseBold.copyWith(color: Colors.black),
         labelSmall: AppTextStyles.xsRegular.copyWith(color: const Color(0xFF737373)),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFFEFEFEF),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFFDBDBDB), width: 0.7),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF0095F6), width: 1.2),
-        ),
-        labelStyle: const TextStyle(color: Color(0xFF737373), fontSize: 13),
-        hintStyle: const TextStyle(color: Color(0xFF737373), fontSize: 13),
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        labelStyle: TextStyle(color: Color(0xFF737373), fontSize: 13.5),
+        hintStyle: TextStyle(color: Color(0xFF737373), fontSize: 13.5),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(

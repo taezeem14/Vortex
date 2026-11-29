@@ -5,7 +5,7 @@ import '../../../../app/theme/app_colors.dart';
 
 /// Authentic Instagram Post Action Bar:
 /// Left: Heart, Comment, Share Paper Plane
-/// Center: Carousel dot indicators (when mediaCount > 1)
+/// Center: Carousel dot indicators (when mediaCount > 1) — non-overlapping 3-zone layout!
 /// Right: Bookmark ribbon
 class PostActions extends StatefulWidget {
   final bool isLiked;
@@ -53,8 +53,8 @@ class _PostActionsState extends State<PostActions> with TickerProviderStateMixin
       duration: const Duration(milliseconds: 220),
     );
     _likeScaleAnim = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.32), weight: 50),
-      TweenSequenceItem(tween: Tween(begin: 1.32, end: 1.0), weight: 50),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.30), weight: 50),
+      TweenSequenceItem(tween: Tween(begin: 1.30, end: 1.0), weight: 50),
     ]).animate(CurvedAnimation(parent: _likeAnimController, curve: Curves.easeOut));
 
     _bookmarkAnimController = AnimationController(
@@ -62,8 +62,8 @@ class _PostActionsState extends State<PostActions> with TickerProviderStateMixin
       duration: const Duration(milliseconds: 220),
     );
     _bookmarkScaleAnim = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.28), weight: 50),
-      TweenSequenceItem(tween: Tween(begin: 1.28, end: 1.0), weight: 50),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.25), weight: 50),
+      TweenSequenceItem(tween: Tween(begin: 1.25, end: 1.0), weight: 50),
     ]).animate(CurvedAnimation(parent: _bookmarkAnimController, curve: Curves.easeOut));
   }
 
@@ -90,55 +90,85 @@ class _PostActionsState extends State<PostActions> with TickerProviderStateMixin
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-      child: Stack(
-        alignment: Alignment.center,
+      child: Row(
         children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: _triggerLike,
-                behavior: HitTestBehavior.opaque,
-                child: ScaleTransition(
-                  scale: _likeScaleAnim,
-                  child: Icon(
-                    widget.isLiked
-                        ? PhosphorIcons.heart(PhosphorIconsStyle.fill)
-                        : PhosphorIcons.heart(),
-                    color: widget.isLiked ? AppColors.instagramLikeRed : AppColors.primaryText,
-                    size: 26,
+          // Left Action Cluster
+          Expanded(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GestureDetector(
+                  onTap: _triggerLike,
+                  behavior: HitTestBehavior.opaque,
+                  child: ScaleTransition(
+                    scale: _likeScaleAnim,
+                    child: Icon(
+                      widget.isLiked
+                          ? PhosphorIcons.heart(PhosphorIconsStyle.fill)
+                          : PhosphorIcons.heart(),
+                      color: widget.isLiked ? AppColors.instagramLikeRed : AppColors.primaryText,
+                      size: 25,
+                    ),
                   ),
                 ),
-              ),
-              if (!widget.commentsDisabled) ...[
-                const SizedBox(width: 16),
+                if (!widget.commentsDisabled) ...[
+                  const SizedBox(width: 15),
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.onCommentTap();
+                    },
+                    behavior: HitTestBehavior.opaque,
+                    child: Icon(
+                      PhosphorIcons.chatCircle(),
+                      color: AppColors.primaryText,
+                      size: 24,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 15),
                 GestureDetector(
                   onTap: () {
                     HapticFeedback.selectionClick();
-                    widget.onCommentTap();
+                    widget.onShareTap();
                   },
                   behavior: HitTestBehavior.opaque,
                   child: Icon(
-                    PhosphorIcons.chatCircle(),
+                    PhosphorIcons.paperPlaneTilt(),
                     color: AppColors.primaryText,
-                    size: 25,
+                    size: 24,
                   ),
                 ),
               ],
-              const SizedBox(width: 16),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onShareTap();
-                },
-                behavior: HitTestBehavior.opaque,
-                child: Icon(
-                  PhosphorIcons.paperPlaneTilt(),
-                  color: AppColors.primaryText,
-                  size: 25,
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
+            ),
+          ),
+
+          // Center Carousel Dots (non-overlapping)
+          if (widget.carouselCount > 1)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(widget.carouselCount.clamp(0, 7), (index) {
+                final active = index == widget.carouselIndex.clamp(0, 6);
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: active ? 6.0 : 5.0,
+                  height: active ? 6.0 : 5.0,
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: active
+                        ? AppColors.instagramBlue
+                        : AppColors.mutedText.withValues(alpha: 0.4),
+                  ),
+                );
+              }),
+            ),
+
+          // Right Bookmark Cluster
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: GestureDetector(
                 onTap: _triggerBookmark,
                 behavior: HitTestBehavior.opaque,
                 child: ScaleTransition(
@@ -148,29 +178,12 @@ class _PostActionsState extends State<PostActions> with TickerProviderStateMixin
                         ? PhosphorIcons.bookmarkSimple(PhosphorIconsStyle.fill)
                         : PhosphorIcons.bookmarkSimple(),
                     color: AppColors.primaryText,
-                    size: 25,
+                    size: 24,
                   ),
                 ),
               ),
-            ],
-          ),
-          if (widget.carouselCount > 1)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(widget.carouselCount.clamp(0, 8), (index) {
-                final active = index == widget.carouselIndex;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: active ? 6.5 : 5.5,
-                  height: active ? 6.5 : 5.5,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: active ? AppColors.instagramBlue : AppColors.mutedText.withValues(alpha: 0.45),
-                  ),
-                );
-              }),
             ),
+          ),
         ],
       ),
     );

@@ -24,6 +24,18 @@ android {
 
     signingConfigs {
         getByName("debug") {
+            val envKeystore = System.getenv("VORTEX_KEYSTORE_PATH")
+            val keystoreFile = if (!envKeystore.isNullOrBlank()) {
+                file(envKeystore)
+            } else {
+                file("${System.getProperty("user.home")}/.android/debug.keystore")
+            }
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
             isV1SigningEnabled = true
             isV2SigningEnabled = true
         }

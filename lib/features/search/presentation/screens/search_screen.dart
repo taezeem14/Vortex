@@ -133,14 +133,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
       backgroundColor: AppColors.primaryBackground,
       appBar: AppBar(
         backgroundColor: AppColors.primaryBackground,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        titleSpacing: 14,
+        toolbarHeight: 52,
+        titleSpacing: 12,
         title: Container(
-          height: 38,
+          height: 36,
           decoration: BoxDecoration(
             color: AppColors.elevatedSurface,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(10),
           ),
+          alignment: Alignment.center,
           child: TextField(
             controller: _searchController,
             focusNode: _focusNode,
@@ -152,25 +155,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> with SingleTickerPr
                 _performSearch();
               }
             },
-            style: AppTextStyles.smRegular,
+            style: AppTextStyles.smRegular.copyWith(fontSize: 14),
+            textAlignVertical: TextAlignVertical.center,
             decoration: InputDecoration(
+              isDense: true,
               hintText: 'Search',
-              hintStyle: AppTextStyles.smMuted,
+              hintStyle: AppTextStyles.smMuted.copyWith(fontSize: 14),
               prefixIcon: Icon(PhosphorIcons.magnifyingGlass(), color: AppColors.mutedText, size: 18),
+              prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 36),
               suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: Icon(Icons.close, color: AppColors.mutedText, size: 16),
-                      onPressed: () {
+                  ? GestureDetector(
+                      onTap: () {
                         _searchController.clear();
                         _onSearchChanged('');
                       },
+                      child: Icon(Icons.cancel, color: AppColors.mutedText, size: 16),
                     )
                   : null,
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 9),
+              suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+              contentPadding: EdgeInsets.zero,
             ),
           ),
         ),

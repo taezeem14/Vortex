@@ -331,16 +331,16 @@ class _PostCardState extends ConsumerState<PostCard> {
 
     return Container(
       color: AppColors.primaryBackground,
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Authentic Instagram Post Header
+          // Authentic Instagram Post Header (flush 12px horizontal alignment)
           authorAsync.when(
             data: (author) {
               if (author == null) return const SizedBox.shrink();
               return Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
                 child: Row(
                   children: [
                     GestureDetector(
@@ -355,7 +355,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                         hasStory: hasAuthorStory,
                         hasUnseen: hasUnseenStory,
                         strokeWidth: 1.8,
-                        padding: 1.5,
+                        padding: 1.6,
                         child: AppAvatar(imageUrl: author.photoURL, radius: 16),
                       ),
                     ),
@@ -363,6 +363,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           GestureDetector(
                             onTap: () => context.push('/profile/${author.uid}'),
@@ -371,7 +372,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                                 Flexible(
                                   child: Text(
                                     author.username,
-                                    style: AppTextStyles.smBold,
+                                    style: AppTextStyles.smBold.copyWith(fontSize: 13.5, height: 1.15),
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -382,7 +384,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                                   customBadgeText: author.customBadgeText,
                                   customBadgeColor: author.customBadgeColor,
                                   customBadgeIcon: author.customBadgeIcon,
-                                  size: 14,
+                                  size: 13.5,
                                 ),
                               ],
                             ),
@@ -390,40 +392,54 @@ class _PostCardState extends ConsumerState<PostCard> {
                           if (widget.post.hasMusic)
                             GestureDetector(
                               onTap: _openMusicSheet,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.music_note_rounded, size: 12, color: AppColors.primaryText),
-                                  const SizedBox(width: 3),
-                                  Flexible(
-                                    child: Text(
-                                      '${widget.post.audioTrack}${widget.post.audioArtist != null && widget.post.audioArtist!.isNotEmpty ? ' • ${widget.post.audioArtist}' : ''}',
-                                      style: AppTextStyles.xsRegular.copyWith(
-                                        color: AppColors.primaryText,
-                                        fontSize: 11.5,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 1.5),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.music_note_rounded, size: 12, color: AppColors.primaryText),
+                                    const SizedBox(width: 3),
+                                    Expanded(
+                                      child: Text(
+                                        '${widget.post.audioTrack}${widget.post.audioArtist != null && widget.post.audioArtist!.isNotEmpty ? ' • ${widget.post.audioArtist}' : ''}',
+                                        style: AppTextStyles.xsRegular.copyWith(
+                                          color: AppColors.primaryText,
+                                          fontSize: 11.5,
+                                          height: 1.15,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             )
                           else if (widget.post.location != null && widget.post.location!.isNotEmpty)
-                            Text(
-                              widget.post.location!,
-                              style: AppTextStyles.xsRegular.copyWith(
-                                color: AppColors.primaryText,
-                                fontSize: 11.5,
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1.5),
+                              child: Text(
+                                widget.post.location!,
+                                style: AppTextStyles.xsRegular.copyWith(
+                                  color: AppColors.primaryText,
+                                  fontSize: 11.5,
+                                  height: 1.15,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: Icon(PhosphorIcons.dotsThree(PhosphorIconsStyle.bold),
-                          color: AppColors.primaryText, size: 22),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        PhosphorIcons.dotsThree(PhosphorIconsStyle.bold),
+                        color: AppColors.primaryText,
+                        size: 21,
+                      ),
                       onPressed: () => _showPostOptions(context, currentUser.uid, isBookmarked),
                     ),
                   ],
@@ -590,47 +606,49 @@ class _PostCardState extends ConsumerState<PostCard> {
                     data: (author) {
                       if (author == null) return const SizedBox.shrink();
                       final chars = widget.post.caption.characters;
-                      final displayCaption = _isCaptionExpanded || chars.length <= 105
-                          ? widget.post.caption
-                          : '${chars.take(105)}...';
+                      final needsTruncate = chars.length > 95 && !_isCaptionExpanded;
+                      final displayCaption = needsTruncate
+                          ? '${chars.take(95)}'
+                          : widget.post.caption;
 
-                      return RichText(
-                        text: TextSpan(
-                          children: [
-                            TextSpan(text: '${author.username} ', style: AppTextStyles.smBold),
-                            ..._buildStyledCaptionSpans(displayCaption),
-                          ],
+                      return GestureDetector(
+                        onTap: needsTruncate ? () => setState(() => _isCaptionExpanded = true) : null,
+                        behavior: HitTestBehavior.opaque,
+                        child: RichText(
+                          text: TextSpan(
+                            children: [
+                              TextSpan(text: '${author.username} ', style: AppTextStyles.smBold),
+                              ..._buildStyledCaptionSpans(displayCaption),
+                              if (needsTruncate)
+                                TextSpan(
+                                  text: '... more',
+                                  style: AppTextStyles.smMuted.copyWith(fontSize: 13.5),
+                                ),
+                            ],
+                          ),
                         ),
                       );
                     },
                     loading: () => const SizedBox.shrink(),
                     error: (_, _) => const SizedBox.shrink(),
                   ),
-                if (widget.post.caption.length > 105 && !_isCaptionExpanded)
-                  GestureDetector(
-                    onTap: () => setState(() => _isCaptionExpanded = true),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text('more', style: AppTextStyles.xsRegular),
-                    ),
-                  ),
                 if (!widget.post.commentsDisabled && widget.post.commentsCount > 0)
                   GestureDetector(
                     onTap: () => _showComments(context),
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.only(top: 5),
                       child: Text(
                         widget.post.commentsCount == 1
                             ? 'View 1 comment'
                             : 'View all ${widget.post.commentsCount} comments',
-                        style: AppTextStyles.smMuted.copyWith(fontSize: 13),
+                        style: AppTextStyles.smMuted.copyWith(fontSize: 13.5),
                       ),
                     ),
                   ),
                 const SizedBox(height: 4),
                 Text(
                   timeago.format(widget.post.createdAt),
-                  style: AppTextStyles.xsRegular.copyWith(fontSize: 11),
+                  style: AppTextStyles.xsRegular.copyWith(fontSize: 11.5),
                 ),
               ],
             ),

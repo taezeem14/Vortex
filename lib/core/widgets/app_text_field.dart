@@ -38,6 +38,9 @@ class AppTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fillColor = AppColors.isDark ? const Color(0xFF121212) : const Color(0xFFFAFAFA);
+    final borderColor = AppColors.isDark ? const Color(0xFF363636) : const Color(0xFFDBDBDB);
+
     return TextFormField(
       controller: controller,
       obscureText: isObscure,
@@ -48,7 +51,7 @@ class AppTextField extends StatelessWidget {
       enabled: enabled,
       maxLines: maxLines,
       focusNode: focusNode,
-      style: AppTextStyles.baseRegular.copyWith(color: AppColors.secondaryAccent),
+      style: AppTextStyles.smRegular.copyWith(fontSize: 14),
       decoration: InputDecoration(
         labelText: labelText,
         hintText: hintText,
@@ -56,6 +59,30 @@ class AppTextField extends StatelessWidget {
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
         alignLabelWithHint: maxLines > 1,
+        filled: true,
+        fillColor: fillColor,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: borderColor, width: 0.8),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: borderColor, width: 0.8),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: const BorderSide(color: AppColors.instagramBlue, width: 1.0),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: AppColors.destructive, width: 0.9),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: AppColors.destructive, width: 1.1),
+        ),
       ),
     );
   }

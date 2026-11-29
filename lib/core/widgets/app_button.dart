@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_text_styles.dart';
 
@@ -20,39 +19,40 @@ class AppButton extends StatelessWidget {
     this.onPressed,
     this.isLoading = false,
     this.backgroundColor,
-    this.textColor = Colors.black,
+    this.textColor = Colors.white,
     this.icon,
     this.width,
-    this.height = 48,
+    this.height = 44,
     this.isOutline = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final resolvedBgColor = backgroundColor ?? AppColors.primaryAccent;
+    final resolvedBgColor = backgroundColor ?? AppColors.instagramBlue;
     final ButtonStyle style = isOutline
         ? OutlinedButton.styleFrom(
             foregroundColor: resolvedBgColor,
-            side: BorderSide(color: resolvedBgColor, width: 1.5),
+            side: BorderSide(color: AppColors.borderDivider, width: 1),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(8),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 16),
           )
         : ElevatedButton.styleFrom(
             backgroundColor: resolvedBgColor,
+            disabledBackgroundColor: resolvedBgColor.withValues(alpha: 0.4),
             foregroundColor: textColor,
             elevation: 0,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(8),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 16),
           );
 
-    Widget childWidget = isLoading
+    final Widget childWidget = isLoading
         ? SizedBox(
-            width: 20,
-            height: 20,
+            width: 18,
+            height: 18,
             child: CircularProgressIndicator(
               strokeWidth: 2,
               valueColor: AlwaysStoppedAnimation<Color>(
@@ -68,16 +68,21 @@ class AppButton extends StatelessWidget {
                 icon!,
                 const SizedBox(width: 8),
               ],
-              Text(
-                text,
-                style: AppTextStyles.baseBold.copyWith(
-                  color: isOutline ? resolvedBgColor : textColor,
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.smBold.copyWith(
+                    fontSize: 14,
+                    color: isOutline ? AppColors.primaryText : textColor,
+                  ),
                 ),
               ),
             ],
           );
 
-    Widget buttonWidget = SizedBox(
+    return SizedBox(
       width: width ?? double.infinity,
       height: height,
       child: isOutline
@@ -92,12 +97,5 @@ class AppButton extends StatelessWidget {
               child: childWidget,
             ),
     );
-
-    return buttonWidget.animate().scale(
-          begin: const Offset(0.98, 0.98),
-          end: const Offset(1.0, 1.0),
-          duration: 200.ms,
-          curve: Curves.easeOut,
-        );
   }
 }

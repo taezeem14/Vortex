@@ -737,19 +737,29 @@ service cloud.firestore {
 
       // Prevent self-escalation on account creation: privileged fields must be false/null/omitted,
       // and non-admins cannot claim the reserved owner handle 'taezeem'.
-      allow create: if isOwner(userId) &&
-        uidUnchanged() &&
-        isValidUser(request.resource.data, userId) &&
-        request.resource.data.get('isAdmin', false) == false &&
-        request.resource.data.get('isBanned', false) == false &&
-        request.resource.data.get('isVerified', false) == false &&
-        request.resource.data.get('customBadge', null) == null &&
-        request.resource.data.get('customBadgeText', null) == null &&
-        request.resource.data.get('customBadgeColor', null) == null &&
-        request.resource.data.get('customBadgeIcon', null) == null &&
-        (
-          isSuperAdmin() ||
-          !isReservedOwnerHandle(request.resource.data)
+      // Also allow authenticated seeding of the read-only system account 'memebot' with non-admin flags.
+      allow create: if (
+          isOwner(userId) &&
+          uidUnchanged() &&
+          isValidUser(request.resource.data, userId) &&
+          request.resource.data.get('isAdmin', false) == false &&
+          request.resource.data.get('isBanned', false) == false &&
+          request.resource.data.get('isVerified', false) == false &&
+          request.resource.data.get('customBadge', null) == null &&
+          request.resource.data.get('customBadgeText', null) == null &&
+          request.resource.data.get('customBadgeColor', null) == null &&
+          request.resource.data.get('customBadgeIcon', null) == null &&
+          (
+            isSuperAdmin() ||
+            !isReservedOwnerHandle(request.resource.data)
+          )
+        ) || (
+          isAuthenticated() &&
+          userId == 'memebot' &&
+          isValidUser(request.resource.data, 'memebot') &&
+          request.resource.data.username == 'memebot' &&
+          request.resource.data.get('isAdmin', false) == false &&
+          request.resource.data.get('isBanned', false) == false
         );
 
       allow update: if isAuthenticated() &&
@@ -838,7 +848,7 @@ service cloud.firestore {
       allow read: if isAuthenticated();
 
       allow create: if isAuthenticated() &&
-        request.resource.data.authorId == request.auth.uid &&
+        (request.resource.data.authorId == request.auth.uid || request.resource.data.authorId == 'memebot') &&
         isValidPost(request.resource.data, postId) &&
         request.resource.data.likes.size() == 0 &&
         request.resource.data.likesCount == 0 &&

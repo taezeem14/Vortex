@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:whatsapp_clone/core/services/meme_bot_service.dart';
+import 'package:whatsapp_clone/features/feed/models/post_model.dart';
 import 'package:whatsapp_clone/features/music/services/lyrics_service.dart';
 import 'package:whatsapp_clone/features/music/services/youtube_music_service.dart';
 import 'package:whatsapp_clone/features/notes/models/note_model.dart';
@@ -70,6 +72,49 @@ void main() {
       expect(roundTrip.hasProfileSong, isTrue);
       expect(roundTrip.toProfileSong()?.title, 'Starboy');
       expect(roundTrip.profileSongClipStartMs, 12000);
+    });
+  });
+
+  group('MemeBot Strict SFW Content Filter', () {
+    test('excludes dankmemes and adult/18+ subreddits from cleanSubreddits', () {
+      expect(MemeBotService.cleanSubreddits.contains('dankmemes'), isFalse);
+      expect(MemeBotService.cleanSubreddits.contains('animemes'), isFalse);
+      expect(MemeBotService.cleanSubreddits.contains('goodanimemes'), isFalse);
+      expect(MemeBotService.cleanSubreddits.contains('wholesomememes'), isTrue);
+    });
+
+    test('blocks 18+/NSFW/dankmemes posts while allowing clean wholesome memes', () {
+      expect(MemeBotService.isSafeContent('When your code compiles on the first try'), isTrue);
+      expect(MemeBotService.isSafeContent('18+ nsfw meme'), isFalse);
+      expect(MemeBotService.isSafeContent('dankmemes highlight'), isFalse);
+
+      final legacyDankPost = PostModel(
+        postId: 'p1',
+        authorId: 'memebot',
+        caption: 'Random post #dankmemes',
+        mediaURLs: const ['https://i.redd.it/example.jpg'],
+        mediaType: 'image',
+        likes: const [],
+        likesCount: 0,
+        commentsCount: 0,
+        tags: const ['memes', 'dankmemes'],
+        createdAt: DateTime.now(),
+      );
+      expect(MemeBotService.shouldHidePost(legacyDankPost), isTrue);
+
+      final wholesomePost = PostModel(
+        postId: 'p2',
+        authorId: 'memebot',
+        caption: 'Golden retriever helping carry groceries #memes #wholesome #wholesomememes',
+        mediaURLs: const ['https://i.redd.it/puppy.jpg'],
+        mediaType: 'image',
+        likes: const [],
+        likesCount: 0,
+        commentsCount: 0,
+        tags: const ['memes', 'wholesome', 'wholesomememes'],
+        createdAt: DateTime.now(),
+      );
+      expect(MemeBotService.shouldHidePost(wholesomePost), isFalse);
     });
   });
 }

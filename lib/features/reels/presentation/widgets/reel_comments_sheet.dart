@@ -82,9 +82,8 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
       child: Container(
         height: MediaQuery.of(context).size.height * 0.65,
         decoration: BoxDecoration(
-          color: AppColors.surfaceContainer,
+          color: AppColors.secondaryBackground,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          border: Border.all(color: AppColors.hairlineBorder),
         ),
         child: SafeArea(
           top: false,
@@ -195,9 +194,13 @@ class _ReelCommentsSheetState extends ConsumerState<ReelCommentsSheet> {
                                 children: [
                                   Row(
                                     children: [
-                                      Text(
-                                        author?.displayName ?? 'User',
-                                        style: AppTextStyles.smBold,
+                                      Flexible(
+                                        child: Text(
+                                          author?.username ?? author?.displayName ?? 'User',
+                                          style: AppTextStyles.smBold,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
                                       const SizedBox(width: 8),
                                       if (timeAgo.isNotEmpty)

@@ -365,7 +365,17 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                 decoration: InputDecoration(
                   labelText: 'Badge Text (e.g., VIP, Dev)',
                   hintText: 'Leave empty for no custom badge',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: AppColors.borderDivider),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AppColors.instagramBlue),
+                  ),
                 ),
                 onChanged: (_) => setState(() {}),
               ),

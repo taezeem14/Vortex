@@ -6,7 +6,6 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../auth/providers/auth_providers.dart';
 import '../../../chats/providers/chat_providers.dart';
-import '../../../home/presentation/screens/home_screen.dart';
 import '../../../notifications/providers/notification_providers.dart';
 import '../../models/post_model.dart';
 import '../../providers/feed_provider.dart';
@@ -15,9 +14,10 @@ import '../../providers/feed_state.dart';
 import '../widgets/post_card.dart';
 import '../widgets/stories_row.dart';
 
-/// Exact Instagram Home Feed Screen:
-/// Script wordmark with dropdown ("For You" / "Following"), Create (+), Activity Heart (♡),
-/// Stories tray with gradient rings, and edge-to-edge Feed cards.
+/// Exact Instagram Home Feed Screen (modeled on official Instagram & bhavnishkumar/InstagramUI):
+/// Top Bar: Script wordmark + dropdown ("For You" / "Following") on left,
+/// Activity Heart (♡) + Messenger Paper-Plane on right.
+/// Swipe left anywhere on the feed header/whitespace or tap Paper-Plane to open Direct Messages!
 class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
 
@@ -26,7 +26,7 @@ class FeedScreen extends ConsumerStatefulWidget {
 }
 
 class _FeedScreenState extends ConsumerState<FeedScreen> {
-  String _feedMode = 'For You'; // 'For You' or 'Following'
+  String _feedMode = 'For You';
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -55,34 +55,31 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final selected = await showMenu<String>(
       context: context,
       color: AppColors.elevatedSurface,
+      elevation: 8,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      position: RelativeRect.fromLTRB(16, 92, overlay.size.width - 180, 0),
+      position: RelativeRect.fromLTRB(14, 88, overlay.size.width - 180, 0),
       items: [
         PopupMenuItem(
-          value: 'For You',
+          value: 'Following',
+          height: 44,
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(PhosphorIcons.sparkle(), size: 18, color: AppColors.primaryText),
-              const SizedBox(width: 10),
-              Text('For You', style: AppTextStyles.baseBold),
-              if (_feedMode == 'For You') ...[
-                const Spacer(),
-                Icon(Icons.check, size: 16, color: AppColors.instagramBlue),
-              ],
+              Text('Following', style: AppTextStyles.smBold.copyWith(fontSize: 14.5)),
+              const SizedBox(width: 18),
+              Icon(PhosphorIcons.users(), size: 19, color: AppColors.primaryText),
             ],
           ),
         ),
         PopupMenuItem(
-          value: 'Following',
+          value: 'For You',
+          height: 44,
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(PhosphorIcons.users(), size: 18, color: AppColors.primaryText),
-              const SizedBox(width: 10),
-              Text('Following', style: AppTextStyles.baseBold),
-              if (_feedMode == 'Following') ...[
-                const Spacer(),
-                Icon(Icons.check, size: 16, color: AppColors.instagramBlue),
-              ],
+              Text('For You', style: AppTextStyles.smBold.copyWith(fontSize: 14.5)),
+              const SizedBox(width: 18),
+              Icon(PhosphorIcons.star(), size: 19, color: AppColors.primaryText),
             ],
           ),
         ),
@@ -128,92 +125,112 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            // Authentic Instagram Floating SliverAppBar
+            // Authentic Instagram Top SliverAppBar
             SliverAppBar(
               floating: true,
               snap: true,
+              toolbarHeight: 50,
               backgroundColor: AppColors.primaryBackground,
               surfaceTintColor: Colors.transparent,
               elevation: 0,
-              titleSpacing: 16,
+              titleSpacing: 14,
               title: GestureDetector(
                 onTap: () => _showFeedSwitcherMenu(context),
+                behavior: HitTestBehavior.opaque,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      _feedMode == 'For You' ? 'Vortex' : 'Following',
-                      style: _feedMode == 'For You'
-                          ? AppTextStyles.wordmark
-                          : AppTextStyles.lgBold,
+                    Flexible(
+                      child: Text(
+                        _feedMode == 'For You' ? 'Vortex' : 'Following',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _feedMode == 'For You'
+                            ? AppTextStyles.wordmark.copyWith(fontSize: 32, height: 1.05)
+                            : AppTextStyles.lgBold.copyWith(fontSize: 21),
+                      ),
                     ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      PhosphorIcons.caretDown(PhosphorIconsStyle.bold),
-                      size: 14,
-                      color: AppColors.primaryText,
+                    const SizedBox(width: 5),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Icon(
+                        PhosphorIcons.caretDown(PhosphorIconsStyle.bold),
+                        size: 13,
+                        color: AppColors.primaryText,
+                      ),
                     ),
                   ],
                 ),
               ),
               actions: [
-                IconButton(
-                  icon: Icon(PhosphorIcons.plusSquare(), color: AppColors.primaryText, size: 25),
-                  onPressed: () => HomeScreen.showInstagramCreateSheet(context),
-                  tooltip: 'Create',
-                ),
-                Stack(
-                  children: [
-                    IconButton(
-                      icon: Icon(PhosphorIcons.heart(), color: AppColors.primaryText, size: 25),
-                      onPressed: () => context.push('/notifications'),
-                      tooltip: 'Notifications',
-                    ),
-                    if (unreadNotificationsCount > 0)
-                      Positioned(
-                        right: 10,
-                        top: 10,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: AppColors.instagramLikeRed,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                Stack(
-                  children: [
-                    IconButton(
-                      icon: Icon(PhosphorIcons.paperPlaneTilt(), color: AppColors.primaryText, size: 24),
-                      onPressed: () => context.go('/chats'),
-                      tooltip: 'Messages',
-                    ),
-                    if (unreadDms > 0)
-                      Positioned(
-                        right: 7,
-                        top: 7,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: AppColors.instagramLikeRed,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            unreadDms > 9 ? '9+' : '$unreadDms',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
+                // 1. Notifications Heart (♡)
+                GestureDetector(
+                  onTap: () => context.push('/notifications'),
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Center(
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(PhosphorIcons.heart(), color: AppColors.primaryText, size: 26),
+                          if (unreadNotificationsCount > 0)
+                            Positioned(
+                              right: -1,
+                              top: 0,
+                              child: Container(
+                                width: 8.5,
+                                height: 8.5,
+                                decoration: BoxDecoration(
+                                  color: AppColors.instagramLikeRed,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: AppColors.primaryBackground, width: 1.4),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                        ],
                       ),
-                  ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 4),
+                // 2. Direct Messages Paper-Plane / Messenger
+                GestureDetector(
+                  onTap: () => context.go('/chats'),
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 14, 0),
+                    child: Center(
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(PhosphorIcons.paperPlaneTilt(), color: AppColors.primaryText, size: 25),
+                          if (unreadDms > 0)
+                            Positioned(
+                              right: -6,
+                              top: -5,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.instagramLikeRed,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: AppColors.primaryBackground, width: 1.2),
+                                ),
+                                child: Text(
+                                  unreadDms > 9 ? '9+' : '$unreadDms',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
 
@@ -266,13 +283,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       if (feedState.isLoading)
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
+            padding: const EdgeInsets.symmetric(vertical: 20),
             child: Center(
               child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.mutedText),
             ),
           ),
         ),
-      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      const SliverToBoxAdapter(child: SizedBox(height: 16)),
     ];
   }
 
@@ -291,7 +308,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               childCount: posts.length,
             ),
           ),
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          const SliverToBoxAdapter(child: SizedBox(height: 16)),
         ];
       },
       loading: () => [
@@ -313,7 +330,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: () => ref.invalidate(followingFeedProvider),
-                  child: Text('Retry', style: TextStyle(color: AppColors.instagramBlue)),
+                  child: const Text('Retry', style: TextStyle(color: AppColors.instagramBlue)),
                 ),
               ],
             ),
@@ -327,18 +344,22 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     return SliverFillRemaining(
       hasScrollBody: false,
       child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(PhosphorIcons.camera(), size: 54, color: AppColors.mutedText),
-            const SizedBox(height: 14),
-            Text('Welcome to Vortex', style: AppTextStyles.mdBold),
-            const SizedBox(height: 6),
-            Text(
-              'Follow accounts or share your first photo.',
-              style: AppTextStyles.smMuted,
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(PhosphorIcons.camera(), size: 52, color: AppColors.mutedText),
+              const SizedBox(height: 14),
+              Text('Welcome to Vortex', style: AppTextStyles.mdBold),
+              const SizedBox(height: 6),
+              Text(
+                'Follow accounts or share your first photo.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.smMuted,
+              ),
+            ],
+          ),
         ),
       ),
     );

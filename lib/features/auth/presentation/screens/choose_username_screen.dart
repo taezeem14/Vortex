@@ -220,11 +220,10 @@ class _ChooseUsernameScreenState extends ConsumerState<ChooseUsernameScreen> {
                       onChanged: _onUsernameChanged,
                       errorText: _errorText,
                       suffixIcon: _isChecking
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: Padding(
-                                padding: const EdgeInsets.all(12.0),
+                          ? UnconstrainedBox(
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),

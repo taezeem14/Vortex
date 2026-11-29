@@ -10,8 +10,8 @@ import '../../models/note_model.dart';
 import '../../providers/note_providers.dart';
 import 'note_detail_sheet.dart';
 
-/// Authentic Instagram Notes horizontal tray with floating thought-cloud bubbles,
-/// animated music equalizer bars, and live song titles.
+/// Authentic Instagram Notes horizontal tray with non-overlapping floating thought bubbles,
+/// animated music equalizer bars, and zero-overflow text scaling.
 class NotesTray extends ConsumerWidget {
   const NotesTray({super.key});
 
@@ -37,10 +37,10 @@ class NotesTray extends ConsumerWidget {
     }).toList();
 
     return SizedBox(
-      height: 146,
+      height: 132,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
         children: [
           if (currentUserDoc != null)
             _NoteBubbleTile(
@@ -123,157 +123,175 @@ class _NoteBubbleTile extends StatelessWidget {
     final hasNote = note != null;
     final hasMusic = note?.hasMusic == true;
     final isCloseFriends = note?.isCloseFriends == true;
+    final clampedScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.05);
+    final bubbleBg = AppColors.isDark ? const Color(0xFF262626) : Colors.white;
 
     return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Container(
-        width: 92,
+        width: 86,
         margin: const EdgeInsets.only(right: 10),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Expanded(
+            // Stack holds Avatar + Floating Cloud cleanly without vertical collision
+            SizedBox(
+              height: 98,
+              width: 86,
               child: Stack(
                 alignment: Alignment.bottomCenter,
                 clipBehavior: Clip.none,
                 children: [
-                  // Avatar
+                  // Avatar (60px) anchored at bottom
                   Positioned(
-                    bottom: 2,
+                    bottom: 0,
                     child: Container(
-                      padding: const EdgeInsets.all(2),
+                      padding: isCloseFriends ? const EdgeInsets.all(1.8) : EdgeInsets.zero,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: isCloseFriends
-                            ? Border.all(color: AppColors.closeFriendsGreen, width: 2)
+                            ? Border.all(color: AppColors.closeFriendsGreen, width: 1.8)
                             : null,
                       ),
                       child: AppAvatar(
                         imageUrl: avatarUrl,
-                        radius: 34,
+                        radius: 29,
                       ),
                     ),
                   ),
-                  // Floating Note Thought Cloud
+
+                  // Thought-cloud small connector dots tucked at top-left of avatar
                   Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
+                    bottom: 53,
+                    left: 20,
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 34, maxHeight: 46),
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                      width: 8,
+                      height: 8,
                       decoration: BoxDecoration(
-                        color: AppColors.elevatedSurface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isCloseFriends
-                              ? AppColors.closeFriendsGreen
-                              : AppColors.borderDivider,
-                          width: isCloseFriends ? 1.2 : 0.6,
-                        ),
+                        color: bubbleBg,
+                        shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.28),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 3,
                           ),
                         ],
                       ),
-                      child: hasNote
-                          ? Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (hasMusic)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const _MiniEqualizerIcon(),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          note!.songTitle!,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: AppColors.primaryText,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 47,
+                    left: 26,
+                    child: Container(
+                      width: 4.5,
+                      height: 4.5,
+                      decoration: BoxDecoration(
+                        color: bubbleBg,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+
+                  // Floating Note Pill at top
+                  Positioned(
+                    top: 0,
+                    left: 2,
+                    right: 2,
+                    child: Center(
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 54, maxWidth: 82, maxHeight: 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+                        decoration: BoxDecoration(
+                          color: bubbleBg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: isCloseFriends
+                              ? Border.all(color: AppColors.closeFriendsGreen, width: 1.1)
+                              : Border.all(
+                                  color: AppColors.isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.08),
+                                  width: 0.5,
+                                ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: AppColors.isDark ? 0.32 : 0.10),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: hasNote
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (hasMusic)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const _MiniEqualizerIcon(),
+                                        const SizedBox(width: 3.5),
+                                        Flexible(
+                                          child: Text(
+                                            note!.songTitle!,
+                                            textScaler: TextScaler.linear(clampedScale),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: AppColors.primaryText,
+                                              fontSize: 9.8,
+                                              fontWeight: FontWeight.w700,
+                                              height: 1.1,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                if (note!.text.isNotEmpty)
-                                  Flexible(
-                                    child: Text(
+                                      ],
+                                    ),
+                                  if (note!.text.isNotEmpty)
+                                    Text(
                                       note!.text,
+                                      textScaler: TextScaler.linear(clampedScale),
                                       maxLines: hasMusic ? 1 : 2,
                                       overflow: TextOverflow.ellipsis,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: hasMusic ? AppColors.mutedText : AppColors.primaryText,
-                                        fontSize: hasMusic ? 9.2 : 10,
+                                        fontSize: hasMusic ? 9.0 : 10.2,
                                         height: 1.12,
                                       ),
                                     ),
-                                  ),
-                              ],
-                            )
-                          : Center(
-                              child: Text(
+                                ],
+                              )
+                            : Text(
                                 'Note...',
+                                textScaler: TextScaler.linear(clampedScale),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: AppColors.mutedText,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w400,
+                                  height: 1.1,
                                 ),
                               ),
-                            ),
-                    ),
-                  ),
-                  // Thought-cloud small dots (rendered above avatar edge, below cloud)
-                  Positioned(
-                    top: 42,
-                    left: 18,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: AppColors.elevatedSurface,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isCloseFriends
-                              ? AppColors.closeFriendsGreen
-                              : AppColors.borderDivider,
-                          width: 0.7,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 51,
-                    left: 25,
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: AppColors.elevatedSurface,
-                        shape: BoxShape.circle,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               label,
+              textScaler: TextScaler.linear(clampedScale),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.xsRegular.copyWith(
                 color: isCurrentUser ? AppColors.mutedText : AppColors.primaryText,
                 fontSize: 11.5,
+                height: 1.15,
               ),
             ),
           ],
@@ -319,11 +337,11 @@ class _MiniEqualizerIconState extends State<_MiniEqualizerIcon>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            _bar(4 + v * 6),
-            const SizedBox(width: 1.5),
-            _bar(10 - v * 5),
-            const SizedBox(width: 1.5),
-            _bar(5 + v * 5),
+            _bar(3 + v * 5),
+            const SizedBox(width: 1.2),
+            _bar(8 - v * 4),
+            const SizedBox(width: 1.2),
+            _bar(4 + v * 4),
           ],
         );
       },
@@ -332,7 +350,7 @@ class _MiniEqualizerIconState extends State<_MiniEqualizerIcon>
 
   Widget _bar(double h) {
     return Container(
-      width: 2,
+      width: 1.8,
       height: h,
       decoration: BoxDecoration(
         color: AppColors.instagramBlue,

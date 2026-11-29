@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../../core/constants/firestore_collections.dart';
+import '../../../core/services/meme_bot_service.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../models/post_model.dart';
 import 'feed_state.dart';
@@ -65,14 +66,18 @@ class FeedNotifier extends Notifier<FeedState> {
         final box = Hive.box('feedCache');
         final cachedList = box.get('cached_posts');
         if (cachedList is List && cachedList.isNotEmpty) {
-          final cachedPosts = cachedList.whereType<Map>().map((item) {
-            final map = Map<String, dynamic>.from(item);
-            if (map['createdAt'] is int) {
-              map['createdAt'] = Timestamp.fromMillisecondsSinceEpoch(map['createdAt'] as int);
-            }
-            return PostModel.fromJson(map);
-          }).toList();
-          if (seq == _fetchSeq) {
+          final cachedPosts = cachedList
+              .whereType<Map>()
+              .map((item) {
+                final map = Map<String, dynamic>.from(item);
+                if (map['createdAt'] is int) {
+                  map['createdAt'] = Timestamp.fromMillisecondsSinceEpoch(map['createdAt'] as int);
+                }
+                return PostModel.fromJson(map);
+              })
+              .where((p) => !MemeBotService.shouldHidePost(p))
+              .toList();
+          if (seq == _fetchSeq && cachedPosts.isNotEmpty) {
             state = state.copyWith(posts: cachedPosts);
           }
         }
@@ -90,12 +95,38 @@ class FeedNotifier extends Notifier<FeedState> {
           .collection(FirestoreCollections.posts)
           .where('isArchived', isEqualTo: false)
           .orderBy('createdAt', descending: true)
-          .limit(15);
+          .limit(20);
 
       final snapshot = await query.get();
       if (seq != _fetchSeq) return;
 
-      if (snapshot.docs.isEmpty) {
+      final firestorePosts = snapshot.docs
+          .map((doc) => PostModel.fromJson(doc.data()))
+          .where((p) => !MemeBotService.shouldHidePost(p))
+          .toList();
+
+      // Ensure clean SFW MemeBot posts are always available even if Firestore rules
+      // prevented client-side bot writes, or trigger background refresh if empty.
+      final hasCleanBotPost = firestorePosts.any((p) => p.authorId == MemeBotService.botUid);
+      List<PostModel> mergedPosts = List<PostModel>.from(firestorePosts);
+      if (!hasCleanBotPost) {
+        var fallbackMemes = MemeBotService.getFallbackCleanMemes();
+        if (fallbackMemes.isEmpty) {
+          await MemeBotService.checkAndUploadDailyMeme(force: true);
+          if (seq != _fetchSeq) return;
+          fallbackMemes = MemeBotService.getFallbackCleanMemes();
+        }
+        final existingUrls = mergedPosts
+            .expand((p) => p.mediaURLs)
+            .toSet();
+        for (final meme in fallbackMemes.take(6)) {
+          if (meme.mediaURLs.isNotEmpty && !existingUrls.contains(meme.mediaURLs.first)) {
+            mergedPosts.add(meme);
+          }
+        }
+      }
+
+      if (mergedPosts.isEmpty) {
         state = state.copyWith(
           posts: [],
           isLoading: false,
@@ -108,10 +139,9 @@ class FeedNotifier extends Notifier<FeedState> {
         return;
       }
 
-      final posts = snapshot.docs.map((doc) => PostModel.fromJson(doc.data())).toList();
-      final sortedPosts = _scoreAndSort(posts, following);
-      final lastDoc = snapshot.docs.last;
-      final hasMore = snapshot.docs.length == 15;
+      final sortedPosts = _scoreAndSort(mergedPosts, following);
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final hasMore = snapshot.docs.length == 20;
 
       state = state.copyWith(
         posts: sortedPosts,
@@ -172,7 +202,7 @@ class FeedNotifier extends Notifier<FeedState> {
       final existingIds = state.posts.map((p) => p.postId).toSet();
       final freshPosts = snapshot.docs
           .map((doc) => PostModel.fromJson(doc.data()))
-          .where((p) => !existingIds.contains(p.postId))
+          .where((p) => !existingIds.contains(p.postId) && !MemeBotService.shouldHidePost(p))
           .toList();
 
       final sortedPosts = _scoreAndSort(freshPosts, following);

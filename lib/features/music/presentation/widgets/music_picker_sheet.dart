@@ -237,32 +237,34 @@ class _MusicPickerSheetState extends State<MusicPickerSheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Container(
-              height: 40,
+              height: 38,
               decoration: BoxDecoration(
                 color: AppColors.elevatedSurface,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
+              alignment: Alignment.center,
               child: TextField(
                 controller: _searchController,
                 onChanged: _onSearchChanged,
-                style: AppTextStyles.smRegular.copyWith(color: AppColors.primaryText),
+                style: AppTextStyles.smRegular.copyWith(color: AppColors.primaryText, fontSize: 14),
+                textAlignVertical: TextAlignVertical.center,
                 decoration: InputDecoration(
+                  isDense: true,
                   hintText: 'Search music, artists, or lyrics...',
-                  hintStyle: AppTextStyles.smMuted,
+                  hintStyle: AppTextStyles.smMuted.copyWith(fontSize: 14),
                   prefixIcon: Icon(PhosphorIcons.magnifyingGlass(), size: 18, color: AppColors.mutedText),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                   suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(
-                          icon: Icon(Icons.close, size: 16, color: AppColors.mutedText),
-                          onPressed: () {
+                      ? GestureDetector(
+                          onTap: () {
                             _searchController.clear();
                             _onSearchChanged('');
                           },
+                          child: Icon(Icons.cancel, size: 16, color: AppColors.mutedText),
                         )
                       : null,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 38),
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
             ),

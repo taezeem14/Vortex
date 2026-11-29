@@ -11,6 +11,7 @@ class StatusRing extends StatelessWidget {
   final int segmentsCount;
   final double strokeWidth;
   final double padding;
+  final bool keepSpaceWhenEmpty;
 
   const StatusRing({
     super.key,
@@ -19,13 +20,15 @@ class StatusRing extends StatelessWidget {
     this.hasStory = true,
     this.isCloseFriends = false,
     this.segmentsCount = 1,
-    this.strokeWidth = 2.6,
-    this.padding = 2.5,
+    this.strokeWidth = 2.4,
+    this.padding = 2.2,
+    this.keepSpaceWhenEmpty = false,
   });
 
   @override
   Widget build(BuildContext context) {
     if (!hasStory) {
+      if (!keepSpaceWhenEmpty) return child;
       return Padding(
         padding: EdgeInsets.all(padding + strokeWidth),
         child: child,
@@ -38,20 +41,26 @@ class StatusRing extends StatelessWidget {
             : AppColors.instagramStoryGradient)
         : null;
 
-    return Container(
-      padding: EdgeInsets.all(strokeWidth),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: ringGradient,
-        color: ringGradient == null ? AppColors.borderDivider : null,
-      ),
+    final effectiveStroke = hasUnseen ? strokeWidth : 1.2;
+    final extraOuterPad = hasUnseen ? 0.0 : (strokeWidth - 1.2).clamp(0.0, 4.0);
+
+    return Padding(
+      padding: EdgeInsets.all(extraOuterPad),
       child: Container(
-        padding: EdgeInsets.all(padding),
+        padding: EdgeInsets.all(effectiveStroke),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: AppColors.primaryBackground,
+          gradient: ringGradient,
+          color: ringGradient == null ? AppColors.borderDivider : null,
         ),
-        child: child,
+        child: Container(
+          padding: EdgeInsets.all(padding),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.primaryBackground,
+          ),
+          child: child,
+        ),
       ),
     );
   }

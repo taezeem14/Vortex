@@ -61,10 +61,13 @@ jobs:
             exit 1
           fi
           mkdir -p "$HOME/.android"
-          printf '%s' "$VORTEX_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$HOME/.android/debug.keystore"
-          keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
+          printf '%s' "$VORTEX_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "${{ runner.temp }}/vortex.keystore"
+          cp "${{ runner.temp }}/vortex.keystore" "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "${{ runner.temp }}/vortex.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "Alias name:|SHA1:|SHA256:"
 
       - name: Build Release APK
+        env:
+          VORTEX_KEYSTORE_PATH: ${{ runner.temp }}/vortex.keystore
         run: |
           for attempt in 1 2 3; do
             echo "=== APK Build Attempt $attempt of 3 ==="

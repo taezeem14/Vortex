@@ -56,7 +56,15 @@ class HighlightsRow extends ConsumerWidget {
           content: TextField(
             controller: titleCtrl,
             style: AppTextStyles.baseRegular,
-            decoration: const InputDecoration(hintText: 'Highlight name (e.g. Trips, Fits)'),
+            decoration: InputDecoration(
+              hintText: 'Highlight name (e.g. Trips, Fits)',
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: AppColors.borderDivider),
+              ),
+              focusedBorder: const UnderlineInputBorder(
+                borderSide: BorderSide(color: AppColors.instagramBlue),
+              ),
+            ),
           ),
           actions: [
             TextButton(
@@ -231,12 +239,13 @@ class HighlightsRow extends ConsumerWidget {
     final highlightsAsync = ref.watch(_userHighlightsProvider(userId));
     final docs = highlightsAsync.value ?? const [];
     if (docs.isEmpty && !isMe) return const SizedBox.shrink();
+    final clampedScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.10);
 
     return SizedBox(
-      height: 108,
+      height: 102,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         children: [
           ...docs.map((data) {
             final title = data['title']?.toString() ?? 'Highlight';
@@ -248,15 +257,18 @@ class HighlightsRow extends ConsumerWidget {
                 child: SizedBox(
                   width: 66,
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
+                        width: 64,
+                        height: 64,
                         padding: const EdgeInsets.all(2.5),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.borderDivider, width: 1.2),
+                          border: Border.all(color: AppColors.borderDivider, width: 1.0),
                         ),
                         child: CircleAvatar(
-                          radius: 28,
                           backgroundColor: AppColors.elevatedSurface,
                           backgroundImage: coverUrl.isNotEmpty
                               ? ImageUtils.getUniversalImageProvider(coverUrl)
@@ -270,9 +282,14 @@ class HighlightsRow extends ConsumerWidget {
                       const SizedBox(height: 5),
                       Text(
                         title,
+                        textScaler: TextScaler.linear(clampedScale),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText),
+                        style: AppTextStyles.xsRegular.copyWith(
+                          color: AppColors.primaryText,
+                          fontSize: 11.5,
+                          height: 1.15,
+                        ),
                       ),
                     ],
                   ),
@@ -286,20 +303,29 @@ class HighlightsRow extends ConsumerWidget {
               child: SizedBox(
                 width: 66,
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 62,
-                      height: 62,
+                      width: 64,
+                      height: 64,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.borderDivider, width: 1.2),
+                        border: Border.all(color: AppColors.borderDivider, width: 1.0),
                       ),
                       child: Icon(Icons.add, color: AppColors.primaryText, size: 26),
                     ),
                     const SizedBox(height: 5),
                     Text(
                       'New',
-                      style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText),
+                      textScaler: TextScaler.linear(clampedScale),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.xsRegular.copyWith(
+                        color: AppColors.primaryText,
+                        fontSize: 11.5,
+                        height: 1.15,
+                      ),
                     ),
                   ],
                 ),

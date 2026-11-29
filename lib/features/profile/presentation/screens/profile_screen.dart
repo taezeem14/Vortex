@@ -280,117 +280,135 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                       child: Row(
                         children: [
-                          // Avatar with Story Ring & Floating Profile Note Bubble
+                          // Avatar with Story Ring & Non-Overflowing Floating Note Bubble
                           Consumer(
                             builder: (context, ref, _) {
                               final statuses = ref.watch(userStatusesProvider(user.uid)).value ?? [];
                               final hasUnseen = statuses.any((s) => !s.viewers.contains(currentUid ?? ''));
                               final isCloseFriends = statuses.any((s) => s.isCloseFriends);
+                              final showNote = userNote != null || isMe;
+                              final clampedScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.05);
 
-                              return Stack(
-                                clipBehavior: Clip.none,
-                                alignment: Alignment.topCenter,
-                                children: [
-                                  Padding(
-                                    padding: EdgeInsets.only(top: (userNote != null || isMe) ? 20 : 0),
-                                    child: GestureDetector(
-                                      onTap: () {
-                                        if (statuses.isNotEmpty) {
-                                          context.push('/status/${user.uid}');
-                                        } else if (isMe) {
-                                          context.push('/create-status');
-                                        }
-                                      },
-                                      child: StatusRing(
-                                        hasStory: statuses.isNotEmpty,
-                                        hasUnseen: hasUnseen,
-                                        isCloseFriends: isCloseFriends,
-                                        strokeWidth: 2.6,
-                                        padding: 2.5,
-                                        child: AppAvatar(imageUrl: user.photoURL, radius: 38),
-                                      ),
-                                    ),
-                                  ),
-                                  // Floating Profile Note Bubble (Instagram signature feature!)
-                                  if (userNote != null || isMe)
-                                    Positioned(
-                                      top: -4,
+                              return SizedBox(
+                                width: 88,
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  alignment: Alignment.topCenter,
+                                  children: [
+                                    Padding(
+                                      padding: EdgeInsets.only(top: showNote ? 22 : 0),
                                       child: GestureDetector(
                                         onTap: () {
-                                          if (userNote != null) {
-                                            NoteDetailSheet.show(
-                                              context,
-                                              note: userNote,
-                                              author: user,
-                                              isMe: isMe,
-                                            );
+                                          if (statuses.isNotEmpty) {
+                                            context.push('/status/${user.uid}');
                                           } else if (isMe) {
-                                            context.push('/create-note');
+                                            context.push('/create-status');
                                           }
                                         },
-                                        child: Container(
-                                          constraints: const BoxConstraints(maxWidth: 96),
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.elevatedSurface,
-                                            borderRadius: BorderRadius.circular(12),
-                                            border: Border.all(color: AppColors.borderDivider, width: 0.7),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(alpha: 0.25),
-                                                blurRadius: 6,
+                                        child: StatusRing(
+                                          hasStory: statuses.isNotEmpty,
+                                          hasUnseen: hasUnseen,
+                                          isCloseFriends: isCloseFriends,
+                                          strokeWidth: 2.5,
+                                          padding: 2.4,
+                                          child: AppAvatar(imageUrl: user.photoURL, radius: 38),
+                                        ),
+                                      ),
+                                    ),
+                                    if (showNote)
+                                      Positioned(
+                                        top: 0,
+                                        left: 0,
+                                        right: 0,
+                                        child: Center(
+                                          child: GestureDetector(
+                                            onTap: () {
+                                              if (userNote != null) {
+                                                NoteDetailSheet.show(
+                                                  context,
+                                                  note: userNote,
+                                                  author: user,
+                                                  isMe: isMe,
+                                                );
+                                              } else if (isMe) {
+                                                context.push('/create-note');
+                                              }
+                                            },
+                                            child: Container(
+                                              constraints: const BoxConstraints(maxWidth: 88),
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.isDark ? const Color(0xFF262626) : Colors.white,
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(
+                                                  color: AppColors.borderDivider,
+                                                  width: 0.6,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black.withValues(alpha: 0.20),
+                                                    blurRadius: 6,
+                                                    offset: const Offset(0, 2),
+                                                  ),
+                                                ],
                                               ),
-                                            ],
-                                          ),
-                                          child: Text(
-                                            userNote != null
-                                                ? (userNote.hasMusic
-                                                    ? '🎵 ${userNote.songTitle}'
-                                                    : userNote.text)
-                                                : 'Note...',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: userNote != null
-                                                  ? AppColors.primaryText
-                                                  : AppColors.mutedText,
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
+                                              child: Text(
+                                                userNote != null
+                                                    ? (userNote.hasMusic
+                                                        ? '🎵 ${userNote.songTitle}'
+                                                        : userNote.text)
+                                                    : 'Note...',
+                                                textScaler: TextScaler.linear(clampedScale),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  color: userNote != null
+                                                      ? AppColors.primaryText
+                                                      : AppColors.mutedText,
+                                                  fontSize: 10.2,
+                                                  fontWeight: FontWeight.w600,
+                                                  height: 1.1,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               );
                             },
                           ),
-                          const SizedBox(width: 24),
-                          // Exact Instagram Horizontal Stats Columns (NO card box!)
+                          const SizedBox(width: 18),
+                          // Exact Instagram Horizontal Stats Columns (zero overflow!)
                           Expanded(
                             child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
                               children: [
-                                _statItem('${posts.length}', 'posts', null),
-                                _statItem(
-                                  '${user.followers.length}',
-                                  'followers',
-                                  () => FollowListSheet.show(
-                                    context,
-                                    title: 'Followers',
-                                    userIds: user.followers,
+                                Expanded(child: _statItem('${posts.length}', 'posts', null)),
+                                Expanded(
+                                  child: _statItem(
+                                    '${user.followers.length}',
+                                    'followers',
+                                    () => FollowListSheet.show(
+                                      context,
+                                      title: 'Followers',
+                                      userIds: user.followers,
+                                    ),
                                   ),
                                 ),
-                                _statItem(
-                                  '${user.following.length}',
-                                  'following',
-                                  () => FollowListSheet.show(
-                                    context,
-                                    title: 'Following',
-                                    userIds: user.following,
+                                Expanded(
+                                  child: _statItem(
+                                    '${user.following.length}',
+                                    'following',
+                                    () => FollowListSheet.show(
+                                      context,
+                                      title: 'Following',
+                                      userIds: user.following,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -533,7 +551,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                         ),
                       ),
 
-                    // Instagram Action Buttons Row
+                    // Instagram Action Buttons Row (modeled on ProfileView.swift)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                       child: isMe
@@ -556,6 +574,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                                       Clipboard.setData(ClipboardData(text: '@${user.username} on Vortex'));
                                       context.showSnackBar('Profile link copied!');
                                     },
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                GestureDetector(
+                                  onTap: () => context.go('/search'),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.elevatedSurface,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Icon(PhosphorIcons.userPlus(), size: 17, color: AppColors.primaryText),
                                   ),
                                 ),
                               ],
@@ -586,6 +617,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                                       },
                                     ),
                                   ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => context.go('/search'),
+                                    child: Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.elevatedSurface,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Icon(PhosphorIcons.userPlus(), size: 17, color: AppColors.primaryText),
+                                    ),
+                                  ),
                                 ],
                               ],
                             ),
@@ -598,19 +642,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                 ),
               ),
 
-              // Authentic Instagram 3-Icon Tab Bar (Posts Grid | Reels | Saved/Liked)
-              SliverToBoxAdapter(
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: AppColors.borderDivider, width: 0.4),
-                      bottom: BorderSide(color: AppColors.borderDivider, width: 0.4),
-                    ),
-                  ),
-                  child: TabBar(
+              // Sticky Pinned Instagram 3-Icon Tab Bar (Posts Grid | Reels | Saved/Liked)
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _ProfileTabBarDelegate(
+                  backgroundColor: AppColors.primaryBackground,
+                  borderColor: AppColors.borderDivider,
+                  tabBar: TabBar(
                     controller: _tabController,
                     indicatorColor: AppColors.primaryText,
                     indicatorWeight: 1.5,
+                    dividerColor: Colors.transparent,
                     labelColor: AppColors.primaryText,
                     unselectedLabelColor: AppColors.mutedText,
                     tabs: [
@@ -772,9 +814,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(count, style: AppTextStyles.mdBold),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(count, style: AppTextStyles.mdBold.copyWith(fontSize: 16)),
+          ),
           const SizedBox(height: 1),
-          Text(label, style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText, fontSize: 13)),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.xsRegular.copyWith(color: AppColors.primaryText, fontSize: 12.5),
+          ),
         ],
       ),
     );
@@ -785,12 +835,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
       onTap: onTap,
       child: Container(
         height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: AppColors.elevatedSurface,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Text(label, style: AppTextStyles.smBold.copyWith(fontSize: 13.5)),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.smBold.copyWith(fontSize: 13.5),
+        ),
       ),
     );
   }
@@ -863,5 +919,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
         ],
       ),
     );
+  }
+}
+
+class _ProfileTabBarDelegate extends SliverPersistentHeaderDelegate {
+  final TabBar tabBar;
+  final Color backgroundColor;
+  final Color borderColor;
+
+  _ProfileTabBarDelegate({
+    required this.tabBar,
+    required this.backgroundColor,
+    required this.borderColor,
+  });
+
+  @override
+  double get minExtent => 46;
+
+  @override
+  double get maxExtent => 46;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      height: 46,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        border: Border(
+          top: BorderSide(color: borderColor, width: 0.4),
+          bottom: BorderSide(color: borderColor, width: 0.4),
+        ),
+      ),
+      child: tabBar,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _ProfileTabBarDelegate oldDelegate) {
+    return oldDelegate.backgroundColor != backgroundColor ||
+        oldDelegate.borderColor != borderColor ||
+        oldDelegate.tabBar != tabBar;
   }
 }

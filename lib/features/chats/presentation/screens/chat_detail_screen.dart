@@ -617,7 +617,18 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
                             builder: (ctx) => AlertDialog(
                               backgroundColor: AppColors.elevatedSurface,
                               title: Text('Edit message', style: AppTextStyles.baseBold),
-                              content: TextField(controller: ctrl, style: AppTextStyles.baseRegular),
+                              content: TextField(
+                                controller: ctrl,
+                                style: AppTextStyles.baseRegular,
+                                decoration: InputDecoration(
+                                  enabledBorder: UnderlineInputBorder(
+                                    borderSide: BorderSide(color: AppColors.borderDivider),
+                                  ),
+                                  focusedBorder: const UnderlineInputBorder(
+                                    borderSide: BorderSide(color: AppColors.instagramBlue),
+                                  ),
+                                ),
+                              ),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.pop(ctx),

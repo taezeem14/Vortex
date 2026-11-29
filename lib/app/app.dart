@@ -15,6 +15,7 @@ import '../features/chats/models/chat_model.dart';
 import '../features/chats/providers/chat_providers.dart';
 import '../features/music/services/audio_preview_manager.dart';
 import '../features/auth/presentation/screens/banned_screen.dart';
+import '../core/services/meme_bot_service.dart';
 
 final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
@@ -131,6 +132,7 @@ class _AntigravityAppState extends ConsumerState<AntigravityApp> with WidgetsBin
     if (_notificationsInitUid == uid) return;
     _notificationsInitUid = uid;
     NotificationService.instance.init(uid);
+    unawaited(MemeBotService.checkAndUploadDailyMeme());
   }
 
   void _cleanupSessionListeners() {

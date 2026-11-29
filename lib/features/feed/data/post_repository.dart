@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/constants/firestore_collections.dart';
+import '../../../core/services/meme_bot_service.dart';
 import '../../../core/services/offline_cache_service.dart';
 import '../../../core/services/supabase_storage_service.dart';
 import '../../../core/utils/image_utils.dart';
@@ -15,7 +16,9 @@ class PostRepository {
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   Stream<List<PostModel>> getFeedStream() async* {
-    final cached = OfflineCacheService.getCachedPosts();
+    final cached = OfflineCacheService.getCachedPosts()
+        .where((p) => !MemeBotService.shouldHidePost(p))
+        .toList();
     if (cached.isNotEmpty) {
       yield cached;
     }
@@ -26,9 +29,17 @@ class PostRepository {
         .orderBy('createdAt', descending: true)
         .limit(50)
         .snapshots()) {
-      final posts = snapshot.docs.map((doc) => PostModel.fromJson(doc.data())).toList();
-      OfflineCacheService.cachePosts(posts);
-      yield posts;
+      final posts = snapshot.docs
+          .map((doc) => PostModel.fromJson(doc.data()))
+          .where((p) => !MemeBotService.shouldHidePost(p))
+          .toList();
+      final hasBot = posts.any((p) => p.authorId == MemeBotService.botUid);
+      final combined = <PostModel>[
+        ...posts,
+        if (!hasBot) ...MemeBotService.getFallbackCleanMemes().take(6),
+      ];
+      OfflineCacheService.cachePosts(combined);
+      yield combined;
     }
   }
 
@@ -40,7 +51,16 @@ class PostRepository {
         .where('isArchived', isEqualTo: false)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) => PostModel.fromJson(doc.data())).toList());
+        .map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => PostModel.fromJson(doc.data()))
+          .where((p) => !MemeBotService.shouldHidePost(p))
+          .toList();
+      if (list.isEmpty && authorId == MemeBotService.botUid) {
+        return MemeBotService.getFallbackCleanMemes();
+      }
+      return list;
+    });
   }
 
   Future<void> createPost({
@@ -138,7 +158,10 @@ class PostRepository {
         .limit(100)
         .get();
 
-    final posts = snap.docs.map((doc) => PostModel.fromJson(doc.data())).toList();
+    final posts = snap.docs
+        .map((doc) => PostModel.fromJson(doc.data()))
+        .where((p) => !MemeBotService.shouldHidePost(p))
+        .toList();
     return posts.where((post) {
       final captionMatch = post.caption.toLowerCase().contains(lowercaseQuery);
       final tagMatch = post.tags.any((tag) => tag.toLowerCase().contains(lowercaseQuery));
